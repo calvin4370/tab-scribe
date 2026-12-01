@@ -55,6 +55,7 @@ class ArrangeResult:
     score: NotatedScore
     detected: Detected
     tracks: list[TrackInfo]
+    grid: Grid | None = None
 
 
 def expand_tracks(ir: ScoreIR, settings: Settings, grid: Grid) -> tuple[list[RawTrack], dict]:
@@ -237,8 +238,6 @@ def arrange(ir: ScoreIR, settings: Settings) -> ArrangeResult:
         nt.measures = layout(grid, headers, events, tuplets)
         nt.warnings = info.warnings
         info.noteCount = sum(len(e.notes) for e in events)
-        if not ts.visible:
-            nt.showTab = nt.showStd = False
         n_tracks.append(nt)
         infos.append(info)
 
@@ -251,7 +250,7 @@ def arrange(ir: ScoreIR, settings: Settings) -> ArrangeResult:
         tracks=n_tracks,
         lyricsTrackId=lyrics_track_id,
     )
-    return ArrangeResult(score=score, detected=detected, tracks=infos)
+    return ArrangeResult(score=score, detected=detected, tracks=infos, grid=grid)
 
 
 def _drum_notes(pitches: list[int]) -> list[NNote]:

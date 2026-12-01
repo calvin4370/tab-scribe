@@ -332,7 +332,7 @@ STAGES: list[Stage] = [
     Stage("tuning", "Check tuning", 1, ["ingest"], st_tuning),
     Stage("separate", "Separate instruments", 1, ["tuning"], st_separate,
           lambda p: {"preset": p.meta.preset}),
-    Stage("beats", "Find beats", 3, ["tuning"], st_beats),
+    Stage("beats", "Find beats", 4, ["tuning"], st_beats),
     Stage("drums", "Transcribe drums", 1, ["separate"], st_drums),
     Stage("bass", "Transcribe bass", 1, ["separate"], st_bass),
     Stage("guitar", "Transcribe guitar", 2, ["separate"], st_guitar),

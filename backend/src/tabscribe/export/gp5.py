@@ -89,7 +89,7 @@ def _write_beat(voice: gp.Voice, nb: NBeat, tempo_change: int | None) -> None:
             note = gp.Note(
                 beat,
                 value=nn.fret,
-                velocity=nn.velocity,
+                velocity=gp.Velocities.default,  # uniform: transcribed loudness is too noisy for dynamics
                 string=nn.string,
                 type=(gp.NoteType.tie if nn.tieIn
                       else gp.NoteType.dead if nn.dead else gp.NoteType.normal),

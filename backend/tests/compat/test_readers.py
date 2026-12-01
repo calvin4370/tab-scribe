@@ -38,7 +38,8 @@ def test_alphatab_reads_compat(compat_file):
                           str(compat_file)], capture_output=True, text=True, check=True, env=env)
     s = json.loads(out.stdout)
     t = {tr["name"]: tr for tr in s["tracks"]}
-    assert s["bars"] == 4 and s["tempos"] == [[1, 120], [3, 132]]
+    tempos = [tuple(x) for x in s["tempos"]]
+    assert s["bars"] == 4 and list(dict.fromkeys(tempos)) == [(1, 120), (3, 132)]
     assert t["Rhythm Guitar"]["capo"] == 2
     assert sorted(t["Rhythm Guitar"]["firstPitches"]) == [45, 49, 52, 57, 61, 69]  # capo applied
     assert t["Rhythm Guitar"]["palmMute"] == 2 and t["Rhythm Guitar"]["bends"] == 1

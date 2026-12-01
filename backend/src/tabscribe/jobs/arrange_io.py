@@ -29,7 +29,11 @@ def rebuild(project: Project) -> ArrangeResult:
         "measures": [{"number": m.number, "startSec": m.startSec, "startTick": m.startTick,
                       "timeSig": m.timeSig, "tempoBpm": m.tempoBpm}
                      for m in res.score.measures],
-        "beats": _beat_times(ir),
+        # exact audio-time -> score-tick map used by the app to sync playback
+        "grid": {"times": [round(float(t), 4) for t in res.grid.beat_times],
+                 "ticks": [int(t) for t in res.grid.beat_ticks]} if res.grid else None,
+        "tuningOffsetCents": ir.source.tuningOffsetCents,
+        "bpm": ir.grid.bpmEstimate,
     })
     with project.lock():
         project.reload()
@@ -38,6 +42,3 @@ def rebuild(project: Project) -> ArrangeResult:
         project.save()
     return res
 
-
-def _beat_times(ir) -> list[float]:
-    return [b.t for b in ir.grid.beats]

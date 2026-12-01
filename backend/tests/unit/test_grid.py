@@ -54,3 +54,26 @@ def test_fill_gaps_restores_skipped_beats():
     filled = fill_gaps(holey)
     np.testing.assert_allclose(filled, beats, atol=1e-9)
     assert to_grid(holey, np.array([0.0])).confidence > 0.9
+
+
+def test_tempo_sections_absorb_wobbly_intro_and_keep_real_changes():
+    from tabscribe.notation.grid import _tempo_sections
+
+    wobble = [182, 182, 192, 158, 154, 206, 203, 191, 190, 166, 178, 178]
+    steady = [190] * 60
+    assert set(_tempo_sections(np.array(wobble + steady, dtype=float))) == {190}
+    change = [120.0] * 20 + [150.0] * 20
+    assert _tempo_sections(np.array(change)) == [120] * 20 + [150] * 20
+
+
+def test_steady_unstable_evens_out_jitter_but_keeps_tempo_changes():
+    from tabscribe.analysis.beats import steady_unstable
+
+    rng = np.random.default_rng(1)
+    p = 60 / 190
+    jitter = np.cumsum(np.r_[0, p * (1 + rng.uniform(-0.2, 0.2, 15))])
+    steady = jitter[-1] + np.arange(1, 60) * p
+    out = steady_unstable(np.r_[jitter, steady])
+    assert np.std(np.diff(out[:16])) < 0.02 * p
+    ramp = np.cumsum(np.r_[0, np.full(30, 0.5), np.full(30, 0.4)])
+    np.testing.assert_allclose(steady_unstable(ramp), ramp)

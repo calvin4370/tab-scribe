@@ -293,29 +293,44 @@ def measure_headers(grid: Grid, tempo_mode: str = "auto") -> list[MeasureHeader]
     return out
 
 
-def _tempo_sections(bpms: np.ndarray, rel: float = 0.04, hold: int = 2) -> list[int]:
-    """Piecewise-constant tempo: start a new section only when the (median-smoothed) tempo
-    departs more than `rel` from the current section for at least `hold` measures."""
+def _tempo_sections(bpms: np.ndarray, rel: float = 0.04, min_len: int = 8) -> list[int]:
+    """Piecewise-constant tempo. Most songs have one tempo; a new section needs at least
+    `min_len` measures whose (median-smoothed) tempo differs from the song tempo by more
+    than `rel`. Short wobbles (rubato intros, fills, endings) are absorbed."""
     n = len(bpms)
     if n == 0:
         return []
     k = 2
     smooth = np.array([np.median(bpms[max(0, i - k):i + k + 1]) for i in range(n)])
-    sections: list[tuple[int, int]] = []
-    start = 0
-    cur = smooth[0]
-    i = 1
-    while i < n:
-        if abs(smooth[i] - cur) / cur > rel and all(
-                abs(smooth[j] - cur) / cur > rel for j in range(i, min(n, i + hold))):
-            sections.append((start, i))
-            start, cur = i, smooth[i]
+    song = float(np.median(bpms))
+    # label each measure with a tempo level: the song tempo, or its own smoothed value
+    levels = np.where(np.abs(smooth - song) / song <= rel, song, smooth)
+    # group consecutive measures whose levels agree within `rel`
+    sections: list[list[int]] = [[0, 1]]
+    for i in range(1, n):
+        a, _ = sections[-1]
+        ref = float(np.median(levels[a:i]))
+        if abs(levels[i] - ref) / ref <= rel:
+            sections[-1][1] = i + 1
         else:
-            cur = float(np.median(smooth[start:i + 1]))
-        i += 1
-    sections.append((start, n))
-    out: list[int] = []
+            sections.append([i, i + 1])
+    # absorb short sections into the song tempo
+    tempos: list[float] = []
     for a, b in sections:
-        t = int(round(float(np.median(bpms[a:b]))))
-        out.extend([max(20, min(400, t))] * (b - a))
+        lvl = float(np.median(levels[a:b]))
+        tempos.extend([song if (b - a) < min_len else lvl] * (b - a))
+    out: list[int] = []
+    for a, b in _runs(tempos):
+        t = song if tempos[a] == song else float(np.median(bpms[a:b]))
+        out.extend([max(20, min(400, int(round(t))))] * (b - a))
     return out
+
+
+def _runs(values: list[float]) -> list[tuple[int, int]]:
+    runs: list[tuple[int, int]] = []
+    start = 0
+    for i in range(1, len(values) + 1):
+        if i == len(values) or abs(values[i] - values[start]) > 1e-9:
+            runs.append((start, i))
+            start = i
+    return runs

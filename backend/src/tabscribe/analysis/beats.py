@@ -51,10 +51,44 @@ def fill_gaps(beats: np.ndarray, max_mult: int = 4096) -> np.ndarray:
     return np.asarray(out)
 
 
+def steady_unstable(beats: np.ndarray, window: int = 8, max_cv: float = 0.06,
+                    tempo_tol: float = 0.08) -> np.ndarray:
+    """Replace erratic stretches (e.g. drumless intros where the tracker wobbles) with an
+    even grid between the stable beats on either side, when their average tempo matches
+    the song's. Genuine tempo changes keep a low local variance and are left alone."""
+    n = len(beats)
+    if n < 2 * window:
+        return beats
+    iv = np.diff(beats)
+    period = float(np.median(iv))
+    unstable = np.zeros(n - 1, dtype=bool)
+    for i in range(n - 1):
+        w = iv[max(0, i - window // 2):i + window // 2 + 1]
+        # jitter = typical change between consecutive intervals; a clean tempo change has
+        # one jump (median ~0), a wobbling tracker jumps constantly
+        unstable[i] = len(w) > 2 and np.median(np.abs(np.diff(w))) / np.mean(w) > max_cv
+    out = beats.copy()
+    i = 0
+    while i < n - 1:
+        if not unstable[i]:
+            i += 1
+            continue
+        j = i
+        while j < n - 1 and unstable[j]:
+            j += 1
+        a, b = i, j  # beats a..b span the unstable intervals [i, j)
+        span = beats[b] - beats[a]
+        k = b - a
+        if k >= 2 and abs(span / k - period) / period < tempo_tol:
+            out[a:b + 1] = np.linspace(beats[a], beats[b], k + 1)
+        i = j
+    return out
+
+
 def to_grid(beats: np.ndarray, downbeats: np.ndarray, tol: float = 0.07) -> RawGrid:
     """Mark beats that coincide with a downbeat; estimate tempo and a confidence based on
     how regular the beat intervals are."""
-    beats = fill_gaps(drop_doubled(np.sort(beats)))
+    beats = steady_unstable(fill_gaps(drop_doubled(np.sort(beats))))
     out = []
     for t in beats:
         is_db = bool(len(downbeats) and np.min(np.abs(downbeats - t)) < tol)
