@@ -71,15 +71,35 @@ def download_youtube(url: str, dst_dir: Path,
 def copy_file(src: Path, dst_dir: Path) -> Ingested:
     from tabscribe.audio.io import sha256_file
 
+    from tabscribe.errors import UserFacingError
+
     if not src.exists():
-        raise FileNotFoundError(src)
-    if src.suffix.lower() not in AUDIO_EXTS:
-        raise ValueError(f"unsupported audio type {src.suffix}")
+        raise UserFacingError(f"The file {src} no longer exists.")
+    if not _has_audio(src):
+        raise UserFacingError(f"{src.name} does not contain audio that can be read.")
     dst_dir.mkdir(parents=True, exist_ok=True)
-    dst = dst_dir / f"original{src.suffix.lower()}"
+    dst = dst_dir / f"original{src.suffix.lower() or '.audio'}"
     shutil.copy2(src, dst)
     title, artist = _tags(dst) or (src.stem, None)
     return Ingested(path=dst, title=title, artist=artist, source_id=sha256_file(dst))
+
+
+def _ffprobe() -> Path | None:
+    probe = Path(ffmpeg_exe()).with_name(Path(ffmpeg_exe()).name.replace("ffmpeg", "ffprobe"))
+    return probe if probe.exists() else None
+
+
+def _has_audio(path: Path) -> bool:
+    """Probe the file instead of trusting its extension."""
+    import subprocess
+
+    probe = _ffprobe()
+    if probe is None:
+        return path.suffix.lower() in AUDIO_EXTS
+    r = subprocess.run([str(probe), "-v", "error", "-select_streams", "a", "-show_entries",
+                        "stream=codec_type", "-of", "csv=p=0", str(path)],
+                       capture_output=True, text=True, timeout=60)
+    return "audio" in r.stdout
 
 
 def _tags(path: Path) -> tuple[str, str | None] | None:

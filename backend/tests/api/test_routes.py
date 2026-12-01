@@ -113,3 +113,21 @@ def test_export_gp5_and_midi_respect_track_selection(env, tmp_path):
     assert names[1:] == ["Vocals", "Guitar", "Bass", "Drums"]
     drum_notes = [msg for msg in m.tracks[4] if msg.type == "note_on"]
     assert drum_notes and all(msg.channel == 9 for msg in drum_notes)
+
+
+def test_invalid_settings_rejected_and_last_track_cannot_be_deleted(env):
+    client, _, _, p = env
+    s = client.get(f"/projects/{p.id}/settings", headers=H).json()
+    for bad in ({"capo": 40}, {"tuning": [1, 2]}, {"fret": {"maxFret": 99}}):
+        s2 = {**s, "tracks": {"guitar": bad}}
+        assert client.put(f"/projects/{p.id}/settings", headers=H, json=s2).status_code == 422
+    assert client.put(f"/projects/{p.id}/settings", headers=H,
+                      json={**s, "transpose": 99}).status_code == 422
+    all_gone = {**s, "tracks": {t: {"deleted": True} for t in ("vocals", "guitar", "bass",
+                                                                "drums")}}
+    r = client.put(f"/projects/{p.id}/settings", headers=H, json=all_gone)
+    assert r.status_code == 422 and "At least one track" in r.json()["detail"]
+    # rolled back: the project still renders with its previous settings
+    summary = client.get(f"/projects/{p.id}", headers=H).json()
+    assert summary["settings"]["revision"] == s["revision"]
+    assert len(summary["arranged"]["tracks"]) == 4

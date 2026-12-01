@@ -29,8 +29,10 @@ def _worker_main(project_root: str, from_stage: str | None, q) -> None:
         run_pipeline(project, q.put, from_stage=from_stage)
         q.put({"type": "finished", "ok": True})
     except Exception as e:  # noqa: BLE001
-        q.put({"type": "finished", "ok": False, "error": f"{type(e).__name__}: {e}",
-               "trace": traceback.format_exc()})
+        from tabscribe.errors import UserFacingError
+
+        msg = str(e) if isinstance(e, UserFacingError) else f"{type(e).__name__}: {e}"
+        q.put({"type": "finished", "ok": False, "error": msg, "trace": traceback.format_exc()})
 
 
 @dataclass
@@ -53,7 +55,8 @@ class Job:
 
 
 class JobManager:
-    def __init__(self) -> None:
+    def __init__(self, worker=None) -> None:
+        self._worker = worker or _worker_main
         self.jobs: dict[str, Job] = {}
         self._queue: queue.Queue[Job] = queue.Queue()
         self._lock = threading.Lock()
@@ -130,7 +133,7 @@ class JobManager:
 
     def _run(self, job: Job) -> None:
         q = self._ctx.Queue()
-        proc = self._ctx.Process(target=_worker_main,
+        proc = self._ctx.Process(target=self._worker,
                                  args=(job.project_root, job.from_stage, q), daemon=True)
         job.process = proc
         job.status = "running"

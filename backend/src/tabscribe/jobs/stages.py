@@ -310,6 +310,11 @@ def st_ir(ctx: Ctx, deps: dict) -> dict:
             if moved:
                 tracks[i] = t.model_copy(update={"notes": fixed})
 
+    if not tracks:
+        from tabscribe.errors import UserFacingError
+
+        raise UserFacingError("No instruments could be detected in this audio. Is it silent, "
+                              "very quiet or only noise?")
     ir = ScoreIR(
         source=Source(kind=p.meta.source.kind, uri=p.meta.source.url or p.meta.source.path or "",
                       title=p.meta.title, artist=p.meta.artist, durationSec=ing["duration"],
@@ -405,8 +410,11 @@ def run_pipeline(project: Project, emit: Emit, from_stage: str | None = None,
         except Cancelled:
             raise
         except Exception as e:
+            from tabscribe.errors import UserFacingError
+
+            msg = str(e) if isinstance(e, UserFacingError) else f"{type(e).__name__}: {e}"
             emit({"type": "progress", "stage": st.name, "status": "failed", "progress": 0.0,
-                  "message": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()})
+                  "message": msg, "trace": traceback.format_exc()})
             raise
         outputs[st.name] = out
         with project.lock():

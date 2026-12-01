@@ -200,15 +200,30 @@ def create_app(store: ProjectStore | None = None, jobs: JobManager | None = None
             raise HTTPException(409, "project is not processed yet")
         with p.lock():
             p.reload()
-            body.revision = p.meta.settings.revision + 1
+            previous = p.meta.settings
+            body.revision = previous.revision + 1
             p.meta.settings = body
             p.save()
         from tabscribe.jobs.arrange_io import rebuild
 
+        from tabscribe.errors import UserFacingError
+
         try:
             await run_in_threadpool(rebuild, p)
+        except UserFacingError as e:
+            with p.lock():  # keep the last good settings
+                p.reload()
+                p.meta.settings = previous
+                p.save()
+            await run_in_threadpool(rebuild, p)
+            raise HTTPException(422, str(e)) from e
         except Exception as e:  # noqa: BLE001
-            raise HTTPException(422, f"could not apply settings: {e}") from e
+            with p.lock():
+                p.reload()
+                p.meta.settings = previous
+                p.save()
+            await run_in_threadpool(rebuild, p)
+            raise HTTPException(422, f"Could not apply that change: {e}") from e
         return summary(p.reload())
 
     @app.get("/projects/{pid}/preview.gp5", dependencies=[Depends(auth)])

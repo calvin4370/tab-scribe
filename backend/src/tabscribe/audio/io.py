@@ -35,11 +35,22 @@ def to_flac(src: str | Path, dst: str | Path, *, normalize: bool = True,
     cmd += ["-i", str(src)]
     if duration is not None:
         cmd += ["-t", str(duration)]
-    cmd += ["-vn", "-ac", "2", "-ar", str(sr)]
-    if normalize:
-        cmd += ["-af", "loudnorm=I=-16:TP=-1.5:LRA=11"]
-    cmd += ["-c:a", "flac", str(dst)]
-    subprocess.run(cmd, check=True)
+    cmd += ["-vn", "-ac", "2"]
+    # loudnorm works at 192 kHz internally: resample back inside the filter chain
+    cmd += ["-af", f"loudnorm=I=-16:TP=-1.5:LRA=11,aresample={sr}" if normalize
+            else f"aresample={sr}"]
+    cmd += ["-ar", str(sr), "-sample_fmt", "s16", "-c:a", "flac", str(dst)]
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    ok = r.returncode == 0 and dst.exists() and dst.stat().st_size >= 100
+    if not ok and normalize:
+        # loudnorm needs a few seconds of audio: very short clips go through un-normalised
+        return to_flac(src, dst, normalize=False, sr=sr, start=start, duration=duration)
+    if not ok:
+        from tabscribe.errors import UserFacingError
+
+        detail = (r.stderr or "").strip().splitlines()
+        raise UserFacingError("Could not read this audio file. It may be damaged or not an "
+                              f"audio file. ({detail[-1][:160] if detail else 'ffmpeg failed'})")
     return dst
 
 

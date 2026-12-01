@@ -18,6 +18,10 @@ def rebuild(project: Project) -> ArrangeResult:
     project.reload()
     t0 = time.time()
     res = arrange(ir, project.meta.settings)
+    if not res.score.tracks:
+        from tabscribe.errors import UserFacingError
+
+        raise UserFacingError("At least one track must remain: restore a deleted track.")
     rev = project.meta.settings.revision
     write_gp5(res.score, project.path("derived", "preview.gp5"))
     write_json(project.path("derived", "notated.json"), res.score.model_dump(mode="json"))
