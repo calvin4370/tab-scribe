@@ -114,12 +114,16 @@ def bass_below_guitar(bass: list[RawNote], guitar: list[RawNote], window: float 
 
 
 def refine_onsets(notes: list[RawNote], stem, before: float = 0.09,
-                  after: float = 0.02) -> list[RawNote]:
-    """Snap note onsets to the attack transients in the stem.
+                  after: float = 0.02, min_lag: float = 0.015) -> list[RawNote]:
+    """Snap note onsets to the attack transients in the stem, when they lag.
 
-    Frame-based transcribers report onsets late (the activation needs a few frames to
-    rise): ~30-50 ms on distorted guitar and bass. Each note moves to the nearest detected
-    transient (backtracked to its start) within [onset - before, onset + after]."""
+    Frame-based transcribers report onsets late on soft-attack or heavily processed sounds
+    (~30-50 ms on distorted guitar and separated bass) but are on time for clean, sharp
+    attacks. We measure the typical lag first and only re-anchor when it is systematic
+    (median > min_lag). Onsets end up at the start of the attack, the same convention as
+    the drum transcriber and beat tracker, so notes quantize consistently against the grid.
+    (Datasets labelled at the pitch onset, like GuitarSet, sit ~20 ms later.)
+    """
     import librosa
 
     from tabscribe.audio.io import read_audio
@@ -134,16 +138,25 @@ def refine_onsets(notes: list[RawNote], stem, before: float = 0.09,
     if len(peaks) == 0:
         return notes
     peaks = np.asarray(peaks)
+    def nearest(t: float) -> float | None:
+        lo = np.searchsorted(peaks, t - before)
+        hi = np.searchsorted(peaks, t + after, side="right")
+        if hi <= lo:
+            return None
+        cand = peaks[lo:hi]
+        return float(cand[np.argmin(np.abs(cand - t))])
+
+    # unbiased lag estimate: nearest transient to each reported onset
+    lags = [n.onset - t for n in notes if (t := nearest(n.onset)) is not None]
+    lag = float(np.median(lags)) if lags else 0.0
+    if lag < min_lag:
+        return notes
+    targets = [nearest(n.onset - lag) for n in notes]
     out = []
-    for n in notes:
-        lo = np.searchsorted(peaks, n.onset - before)
-        hi = np.searchsorted(peaks, n.onset + after, side="right")
-        if hi > lo:
-            cand = peaks[lo:hi]
-            t = float(cand[np.argmin(np.abs(cand - (n.onset - 0.03)))])
-            if t < n.offset - 0.02:
-                n = n.model_copy(update={"onset": t,
-                                         "bends": [b.model_copy(update={"t": max(b.t, t)})
-                                                   for b in n.bends]})
+    for n, t in zip(notes, targets, strict=True):
+        if t is not None and t < n.offset - 0.02:
+            n = n.model_copy(update={"onset": t,
+                                     "bends": [b.model_copy(update={"t": max(b.t, t)})
+                                               for b in n.bends]})
         out.append(n)
     return out

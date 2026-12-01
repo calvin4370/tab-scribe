@@ -91,14 +91,18 @@ def eval_transcription(files: list[Path], refine: bool = True) -> dict:
         raw = transcribe(wav, GUITAR, "g")
         for notes, acc in ((raw, f1s_raw), (refine_onsets(raw, wav) if refine else raw, f1s)):
             if not notes:
-                acc.append(0.0)
+                acc.append((0.0, 0.0))
                 continue
             est_iv = np.array([(n.onset, max(n.offset, n.onset + 0.02)) for n in notes])
             est_p = hz([n.pitch for n in notes])
-            acc.append(mir_eval.transcription.precision_recall_f1_overlap(
-                ref_iv, ref_p, est_iv, est_p, onset_tolerance=0.05, offset_ratio=None)[2])
-    return {"note_f1": float(np.mean(f1s)) if f1s else None,
-            "note_f1_without_onset_refinement": float(np.mean(f1s_raw)) if f1s_raw else None,
+            acc.append(tuple(mir_eval.transcription.precision_recall_f1_overlap(
+                ref_iv, ref_p, est_iv, est_p, onset_tolerance=tol, offset_ratio=None)[2]
+                for tol in (0.05, 0.1)))
+    # GuitarSet labels onsets at the pitch onset (~20 ms after the attack); our refined
+    # onsets sit at the attack start, so the 50 ms score is convention-sensitive.
+    mean = lambda xs, i: float(np.mean([x[i] for x in xs])) if xs else None  # noqa: E731
+    return {"note_f1_50ms": mean(f1s, 0), "note_f1_100ms": mean(f1s, 1),
+            "raw_basic_pitch_f1_50ms": mean(f1s_raw, 0), "raw_basic_pitch_f1_100ms": mean(f1s_raw, 1),
             "files": len(f1s)}
 
 
