@@ -114,7 +114,8 @@ def bass_below_guitar(bass: list[RawNote], guitar: list[RawNote], window: float 
 
 
 def refine_onsets(notes: list[RawNote], stem, before: float = 0.09,
-                  after: float = 0.02, min_lag: float = 0.015) -> list[RawNote]:
+                  after: float = 0.02, min_lag: float = 0.015,
+                  assume_lag: float | None = None) -> list[RawNote]:
     """Snap note onsets to the attack transients in the stem, when they lag.
 
     Frame-based transcribers report onsets late on soft-attack or heavily processed sounds
@@ -147,10 +148,13 @@ def refine_onsets(notes: list[RawNote], stem, before: float = 0.09,
         return float(cand[np.argmin(np.abs(cand - t))])
 
     # unbiased lag estimate: nearest transient to each reported onset
-    lags = [n.onset - t for n in notes if (t := nearest(n.onset)) is not None]
-    lag = float(np.median(lags)) if lags else 0.0
-    if lag < min_lag:
-        return notes
+    if assume_lag is not None:  # e.g. separated bass: always late, lag hard to measure
+        lag = assume_lag
+    else:
+        lags = [n.onset - t for n in notes if (t := nearest(n.onset)) is not None]
+        lag = float(np.median(lags)) if lags else 0.0
+        if lag < min_lag:
+            return notes
     targets = [nearest(n.onset - lag) for n in notes]
     out = []
     for n, t in zip(notes, targets, strict=True):

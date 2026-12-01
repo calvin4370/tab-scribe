@@ -177,7 +177,7 @@ def st_bass(ctx: Ctx, deps: dict) -> dict:
     stem = p.path(deps["separate"]["stems"]["bass"])
     notes = []
     if act.significant:
-        notes = clean_bass(refine_onsets(transcribe(stem, BASS, "b"), stem))
+        notes = clean_bass(refine_onsets(transcribe(stem, BASS, "b"), stem, assume_lag=0.03))
         notes = fix_bass_octaves(notes, stem)
     return _save_notes(p, "bass", _retime(notes, deps["tuning"]["rate"]),
                        extra={"significant": act.significant})
@@ -366,8 +366,8 @@ STAGES: list[Stage] = [
           lambda p: {"preset": p.meta.preset}),
     Stage("beats", "Find beats", 4, ["tuning"], st_beats),
     Stage("drums", "Transcribe drums", 1, ["separate"], st_drums),
-    Stage("bass", "Transcribe bass", 3, ["separate"], st_bass),
-    Stage("guitar", "Transcribe guitar", 3, ["separate"], st_guitar),
+    Stage("bass", "Transcribe bass", 4, ["separate"], st_bass),
+    Stage("guitar", "Transcribe guitar", 4, ["separate"], st_guitar),
     Stage("keys", "Transcribe keys", 3, ["separate"], st_keys),
     Stage("other", "Identify other instruments", 3, ["separate"], st_other),
     Stage("vocals", "Transcribe vocals & lyrics", 1, ["separate"], st_vocals),
