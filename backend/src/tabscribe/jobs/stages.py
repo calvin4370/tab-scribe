@@ -158,7 +158,9 @@ def st_guitar(ctx: Ctx, deps: dict) -> dict:
     notes: list[RawNote] = []
     width = 0.0
     if act.significant:
-        notes = transcribe(stem, GUITAR, "g")
+        from tabscribe.transcription.postprocess import refine_onsets
+
+        notes = refine_onsets(transcribe(stem, GUITAR, "g"), stem)
         ctx.progress("guitar", 0.7, "measuring stereo position")
         width = annotate_pan(stem, notes)
     notes = _retime(notes, deps["tuning"]["rate"])
@@ -168,12 +170,15 @@ def st_guitar(ctx: Ctx, deps: dict) -> dict:
 
 def st_bass(ctx: Ctx, deps: dict) -> dict:
     from tabscribe.transcription.basic_pitch_t import BASS, transcribe
-    from tabscribe.transcription.postprocess import clean_bass
+    from tabscribe.transcription.postprocess import clean_bass, fix_bass_octaves, refine_onsets
 
     p = ctx.project
     act = _activity(ctx, deps, "bass")
-    notes = clean_bass(transcribe(p.path(deps["separate"]["stems"]["bass"]), BASS, "b")) \
-        if act.significant else []
+    stem = p.path(deps["separate"]["stems"]["bass"])
+    notes = []
+    if act.significant:
+        notes = clean_bass(refine_onsets(transcribe(stem, BASS, "b"), stem))
+        notes = fix_bass_octaves(notes, stem)
     return _save_notes(p, "bass", _retime(notes, deps["tuning"]["rate"]),
                        extra={"significant": act.significant})
 
@@ -197,17 +202,27 @@ def st_keys(ctx: Ctx, deps: dict) -> dict:
     act = _activity(ctx, deps, "piano")
     if not act.significant:
         return _save_notes(p, "keys", [], extra={"significant": False})
+    from tabscribe.analysis.tagging import family_of
+    from tabscribe.transcription.basic_pitch_t import GUITAR, transcribe
+
     stem = p.path(deps["separate"]["stems"]["piano"])
-    guess = tag_stem(stem, families={"keys", "synth", "mallets"})
+    guess = tag_stem(stem)
     ctx.progress("keys", 0.3, f"identified {guess.label}")
-    notes = transcribe_keys(stem)
+    if family_of(guess.label) == "guitar":  # the separator put a guitar part in "piano"
+        from tabscribe.transcription.postprocess import refine_onsets
+
+        notes = refine_onsets(transcribe(stem, GUITAR, "k"), stem)
+    else:
+        if family_of(guess.label) not in ("keys", "synth", "mallets"):
+            guess = tag_stem(stem, families={"keys", "synth", "mallets"})
+        notes = transcribe_keys(stem)
     return _save_notes(p, "keys", _retime(notes, deps["tuning"]["rate"]),
                        extra={"significant": True, "instrument": guess.model_dump()})
 
 
 def st_other(ctx: Ctx, deps: dict) -> dict:
-    from tabscribe.analysis.tagging import tag_stem
-    from tabscribe.transcription.basic_pitch_t import MELODIC, transcribe
+    from tabscribe.analysis.tagging import family_of, tag_stem
+    from tabscribe.transcription.basic_pitch_t import GUITAR, MELODIC, transcribe
 
     p = ctx.project
     act = _activity(ctx, deps, "other")
@@ -216,7 +231,10 @@ def st_other(ctx: Ctx, deps: dict) -> dict:
     stem = p.path(deps["separate"]["stems"]["other"])
     guess = tag_stem(stem)
     ctx.progress("other", 0.4, f"identified {guess.label}")
-    notes = transcribe(stem, MELODIC, "o")
+    from tabscribe.transcription.postprocess import refine_onsets
+
+    notes = refine_onsets(
+        transcribe(stem, GUITAR if family_of(guess.label) == "guitar" else MELODIC, "o"), stem)
     return _save_notes(p, "other", _retime(notes, deps["tuning"]["rate"]),
                        extra={"significant": True, "instrument": guess.model_dump()})
 
@@ -274,14 +292,23 @@ def st_ir(ctx: Ctx, deps: dict) -> dict:
         inst = deps[name].get("instrument") or {}
         label = inst.get("label", name.title())
         stem = "piano" if name == "keys" else "other"
-        if name == "other" and label in ("Guitar", "Electric Guitar", "Acoustic Guitar",
-                                         "Steel Guitar"):
-            role = "guitar"  # a second guitar part hiding in "other"
+        if label in ("Guitar", "Electric Guitar", "Acoustic Guitar", "Steel Guitar"):
+            role = "guitar"  # a guitar part the separator put into "other"/"piano"
         add(role, stem, name, label, inst.get("gmProgram", 0),
             "piano-transcription" if name == "keys" else "basic-pitch",
             inst.get("confidence", 0.5), inst.get("alternatives"))
     add("bass", "bass", "bass", "Bass", 33, "basic-pitch")
     add("drums", "drums", "drums", "Drums", 0, "adtof")
+
+    # bass vs guitar register check (fixes bass transcribed an octave too high)
+    from tabscribe.transcription.postprocess import bass_below_guitar
+
+    gtr = [n for t in tracks if t.role == "guitar" for n in t.notes]
+    for i, t in enumerate(tracks):
+        if t.role == "bass":
+            fixed, moved = bass_below_guitar(t.notes, gtr, min_share=0.0)
+            if moved:
+                tracks[i] = t.model_copy(update={"notes": fixed})
 
     ir = ScoreIR(
         source=Source(kind=p.meta.source.kind, uri=p.meta.source.url or p.meta.source.path or "",
@@ -334,12 +361,12 @@ STAGES: list[Stage] = [
           lambda p: {"preset": p.meta.preset}),
     Stage("beats", "Find beats", 4, ["tuning"], st_beats),
     Stage("drums", "Transcribe drums", 1, ["separate"], st_drums),
-    Stage("bass", "Transcribe bass", 1, ["separate"], st_bass),
-    Stage("guitar", "Transcribe guitar", 2, ["separate"], st_guitar),
-    Stage("keys", "Transcribe keys", 1, ["separate"], st_keys),
-    Stage("other", "Identify other instruments", 1, ["separate"], st_other),
+    Stage("bass", "Transcribe bass", 3, ["separate"], st_bass),
+    Stage("guitar", "Transcribe guitar", 3, ["separate"], st_guitar),
+    Stage("keys", "Transcribe keys", 3, ["separate"], st_keys),
+    Stage("other", "Identify other instruments", 3, ["separate"], st_other),
     Stage("vocals", "Transcribe vocals & lyrics", 1, ["separate"], st_vocals),
-    Stage("ir", "Assemble score", 1,
+    Stage("ir", "Assemble score", 3,
           ["ingest", "tuning", "separate", "beats", "drums", "bass", "guitar", "keys",
            "other", "vocals"], st_ir),
 ]

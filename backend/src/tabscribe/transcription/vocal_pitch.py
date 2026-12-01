@@ -22,14 +22,15 @@ class F0Track:
     periodicity: np.ndarray
 
 
-def track_f0(audio: Path, model: str = "full", voicing: float = 0.45) -> F0Track:
+def track_f0(audio: Path, model: str = "full", voicing: float = 0.45, fmin: float = 65.0,
+             fmax: float = 1100.0) -> F0Track:
     import torch
     import torchcrepe
 
     y, _ = read_audio(audio, mono=True, sr=CREPE_SR)
     x = torch.tensor(y, dtype=torch.float32)[None]
     hop = int(CREPE_SR * HOP_S)
-    f0, per = torchcrepe.predict(x, CREPE_SR, hop, fmin=65.0, fmax=1100.0, model=model,
+    f0, per = torchcrepe.predict(x, CREPE_SR, hop, fmin=fmin, fmax=fmax, model=model,
                                  decoder=torchcrepe.decode.viterbi, return_periodicity=True,
                                  batch_size=2048, device=device())
     per = torchcrepe.filter.median(per, 3)
@@ -84,7 +85,9 @@ def segment_notes(f0: F0Track, boundaries: list[float] | None = None,
         if len(seg) == 0 or dur < min_note:
             return
         pitch = int(round(float(np.median(seg))))
-        conf = float(np.nanmean(f0.periodicity[s:e]))
+        per = f0.periodicity[s:e]
+        per = per[np.isfinite(per)]
+        conf = float(per.mean()) if len(per) else 0.5
         notes.append(RawNote(id="", onset=float(t[s]), offset=float(t[s] + dur), pitch=pitch,
                              confidence=conf, velocity=int(np.clip(60 + conf * 60, 1, 127))))
 

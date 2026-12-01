@@ -1,0 +1,41 @@
+{
+ "rock": {
+  "beat_f": 0.9922480620155039,
+  "drums_f1": 0.993866556154165,
+  "bass_f1": 0.8550185873605947,
+  "guitar_f1": 0.6904532304725169,
+  "tuning_ok": 1.0,
+  "split_ok": 1.0,
+  "role_accuracy": 0.9022346368715084,
+  "seconds": 18.4
+ },
+ "pop": {
+  "beat_f": 0.9922480620155039,
+  "drums_f1": 0.9951840385276918,
+  "bass_f1": 0.7943262411347517,
+  "guitar_f1": 0.5517241379310345,
+  "tuning_ok": 1.0,
+  "split_ok": 1.0,
+  "other_tag_ok": 1.0,
+  "other_label": "Electric Piano,Harmonica",
+  "seconds": 26.9
+ },
+ "dropd": {
+  "beat_f": 0.9922480620155039,
+  "drums_f1": 0.993866556154165,
+  "bass_f1": 0.6474820143884892,
+  "guitar_f1": 0.5653266331658291,
+  "tuning_ok": 1.0,
+  "split_ok": 1.0,
+  "seconds": 19.3
+ },
+ "shuffle": {
+  "beat_f": 0.9896907216494846,
+  "drums_f1": 0.95842504279775,
+  "bass_f1": 0.5101214574898785,
+  "guitar_f1": 0.4128113879003559,
+  "tuning_ok": 1.0,
+  "split_ok": 1.0,
+  "seconds": 14.4
+ }
+}

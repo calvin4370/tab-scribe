@@ -40,3 +40,110 @@ def clean_bass(notes: list[RawNote], min_conf: float = 0.25, min_dur: float = 0.
         if a.offset > b.onset:
             a.offset = max(a.onset + 0.03, b.onset)
     return out
+
+
+def fix_bass_octaves(notes: list[RawNote], stem, min_hz: float = 29.0,
+                     ratio: float = 0.3) -> list[RawNote]:
+    """Basic Pitch tends to report very low bass notes (below ~A1) an octave too high
+    because their fundamental is weak in its input range. Check the stem's spectrum one
+    octave below each note and move the note down when the real fundamental is there."""
+    import librosa
+
+    from tabscribe.audio.io import read_audio
+
+    if not notes:
+        return notes
+    y, sr = read_audio(stem, mono=True, sr=22050)
+    n_fft, hop = 16384, 1024  # ~1.3 Hz bins: resolves 30-60 Hz fundamentals
+    S = np.abs(librosa.stft(y, n_fft=n_fft, hop_length=hop)) ** 2
+    freqs = librosa.fft_frequencies(sr=sr, n_fft=n_fft)
+
+    def band(f: float, a: int, b: int) -> float:
+        i = int(np.argmin(np.abs(freqs - f)))
+        return float(S[max(0, i - 1):i + 2, a:b].sum())
+
+    out = []
+    for n in notes:
+        f0 = 440.0 * 2 ** ((n.pitch - 69) / 12)
+        sub = f0 / 2
+        if sub < min_hz or n.pitch - 12 < 23:  # below B0: not a bass note
+            out.append(n)
+            continue
+        a = int((n.onset + 0.03) * sr / hop)
+        b = max(a + 1, int(min(n.offset, n.onset + 0.35) * sr / hop))
+        e_f0, e_sub = band(f0, a, b), band(sub, a, b)
+        if e_f0 > 0 and e_sub > ratio * e_f0:
+            out.append(n.model_copy(update={"pitch": n.pitch - 12}))
+        else:
+            out.append(n)
+    return out
+
+
+def bass_below_guitar(bass: list[RawNote], guitar: list[RawNote], window: float = 0.06,
+                      min_share: float = 0.35, lowest: int = 23) -> tuple[list[RawNote], int]:
+    """Bass lines normally sit an octave (or more) below the guitar's lowest note. When a
+    large share of bass notes come out at or above the simultaneous guitar root, the bass
+    was transcribed an octave too high (weak fundamentals): move those notes down.
+    Returns (notes, number moved)."""
+    if not bass or not guitar:
+        return bass, 0
+    g_on = np.array([n.onset for n in guitar])
+    g_p = np.array([n.pitch for n in guitar])
+    order = np.argsort(g_on)
+    g_on, g_p = g_on[order], g_p[order]
+    flags: list[bool | None] = []
+    for n in bass:
+        lo = np.searchsorted(g_on, n.onset - window)
+        hi = np.searchsorted(g_on, n.onset + window)
+        if hi <= lo:
+            flags.append(None)
+            continue
+        root = int(g_p[lo:hi].min())
+        flags.append(n.pitch >= root - 2 and n.pitch - 12 >= lowest)
+    judged = [f for f in flags if f is not None]
+    if not judged or sum(judged) / len(judged) < min_share:
+        return bass, 0
+    out, moved = [], 0
+    for n, f in zip(bass, flags, strict=True):
+        if f:
+            out.append(n.model_copy(update={"pitch": n.pitch - 12}))
+            moved += 1
+        else:
+            out.append(n)
+    return out, moved
+
+
+def refine_onsets(notes: list[RawNote], stem, before: float = 0.09,
+                  after: float = 0.02) -> list[RawNote]:
+    """Snap note onsets to the attack transients in the stem.
+
+    Frame-based transcribers report onsets late (the activation needs a few frames to
+    rise): ~30-50 ms on distorted guitar and bass. Each note moves to the nearest detected
+    transient (backtracked to its start) within [onset - before, onset + after]."""
+    import librosa
+
+    from tabscribe.audio.io import read_audio
+
+    if not notes:
+        return notes
+    y, sr = read_audio(stem, mono=True, sr=22050)
+    hop = 128
+    env = librosa.onset.onset_strength(y=y, sr=sr, hop_length=hop)
+    peaks = librosa.onset.onset_detect(onset_envelope=env, sr=sr, hop_length=hop,
+                                       backtrack=True, units="time", delta=0.03)
+    if len(peaks) == 0:
+        return notes
+    peaks = np.asarray(peaks)
+    out = []
+    for n in notes:
+        lo = np.searchsorted(peaks, n.onset - before)
+        hi = np.searchsorted(peaks, n.onset + after, side="right")
+        if hi > lo:
+            cand = peaks[lo:hi]
+            t = float(cand[np.argmin(np.abs(cand - (n.onset - 0.03)))])
+            if t < n.offset - 0.02:
+                n = n.model_copy(update={"onset": t,
+                                         "bends": [b.model_copy(update={"t": max(b.t, t)})
+                                                   for b in n.bends]})
+        out.append(n)
+    return out

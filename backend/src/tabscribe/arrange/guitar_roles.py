@@ -109,6 +109,12 @@ def split_roles(notes: list[RawNote], measure_bounds: list[tuple[float, float, i
         em[i] = [-5.0, rhythm, lead, both]
     path = [STATES[s] for s in _viterbi(em)]
 
+    pan = _pan_split(notes)
+    if pan is not None:
+        rhythm, lead = pan
+        if len(lead) >= min_lead_share * len(notes) and rhythm:
+            return RoleSplit(rhythm, lead, path, False)
+
     rhythm, lead = [], []
     for label, ms in zip(path, by_measure, strict=True):
         if label in ("R", "N"):
@@ -170,21 +176,26 @@ def _skyline(notes: list[RawNote]) -> tuple[list[RawNote], list[RawNote]]:
 
 
 def _pan_bimodal(notes: list[RawNote], min_sep: float = 0.4) -> bool:
-    """True when note pans form two well separated clusters that play *different* parts.
-    Double-tracked guitars (the same part panned hard left/right) don't count."""
+    return _pan_split(notes, min_sep) is not None
+
+
+def _pan_split(notes: list[RawNote], min_sep: float = 0.4):
+    """When note pans form two well separated clusters that play *different* parts, return
+    (rhythm_notes, lead_notes, threshold) else None. Double-tracked guitars (the same part
+    panned hard left/right) don't count."""
     with_pan = [n for n in notes if n.pan is not None]
     pans = np.array([n.pan for n in with_pan])
     if len(pans) < 50 or np.std(pans) < 0.15:
-        return False
+        return None
     a, b = np.percentile(pans, 25), np.percentile(pans, 75)
     for _ in range(20):  # 1-D 2-means
         is_left = np.abs(pans - a) <= np.abs(pans - b)
         if is_left.all() or not is_left.any():
-            return False
+            return None
         a, b = pans[is_left].mean(), pans[~is_left].mean()
     small = min(is_left.sum(), (~is_left).sum()) / len(pans)
-    if abs(a - b) <= min_sep or small <= 0.15:
-        return False
+    if abs(a - b) <= min_sep or small <= 0.10:
+        return None
     left = [n for n, f in zip(with_pan, is_left, strict=True) if f]
     right = [n for n, f in zip(with_pan, is_left, strict=True) if not f]
 
@@ -194,14 +205,22 @@ def _pan_bimodal(notes: list[RawNote], min_sep: float = 0.4) -> bool:
         return chord, float(np.median([n.pitch for n in ns]))
 
     (ca, pa), (cb, pb) = profile(left), profile(right)
-    return abs(ca - cb) > 0.3 or abs(pa - pb) > 7
+    if not (abs(ca - cb) > 0.3 or abs(pa - pb) > 7):
+        return None
+    # the more chordal / lower cluster is the rhythm part
+    left_is_rhythm = (ca - cb) + (pb - pa) / 12 > 0
+    no_pan = [n for n in notes if n.pan is None]
+    rhythm = (left if left_is_rhythm else right) + no_pan
+    lead = right if left_is_rhythm else left
+    return sorted(rhythm, key=lambda n: n.onset), sorted(lead, key=lambda n: n.onset)
 
 
 def _layered_share(notes: list[RawNote], min_chords: int = 8) -> float:
     """Share of single (non-chord) notes that start while a chord is still sounding and
     sit above that chord: the signature of a second guitar playing over a rhythm part."""
     cl = _clusters(notes)
-    chords = [(c[0].onset, max(x.offset for x in c), float(np.median([x.pitch for x in c])))
+    chords = [(c[0].onset, max(x.offset for x in c), _body_top([x.pitch for x in c]),
+               {x.pitch % 12 for x in c})
               for c in cl if len({x.pitch for x in c}) >= 2]
     singles = [c[0] for c in cl if len({x.pitch for x in c}) == 1]
     if len(chords) < min_chords or not singles:
@@ -212,7 +231,10 @@ def _layered_share(notes: list[RawNote], min_chords: int = 8) -> float:
         i = int(np.searchsorted(starts, n.onset, side="right")) - 1
         if i < 0:
             continue
-        onset, offset, top = chords[i]
-        if n.onset - onset > CHORD_WINDOW and n.onset < offset - 0.05 and n.pitch > top:
+        onset, offset, top, pcs = chords[i]
+        # above the chord body and not one of its pitch classes: overtones of a distorted
+        # chord repeat its own notes, a second guitar's line moves through other notes
+        if (n.onset - onset > CHORD_WINDOW and n.onset < offset - 0.05 and n.pitch > top
+                and n.pitch % 12 not in pcs):
             layered += 1
     return layered / len(singles)

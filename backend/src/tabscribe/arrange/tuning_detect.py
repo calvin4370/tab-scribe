@@ -12,22 +12,22 @@ from tabscribe.project.settings import FretPrefs
 # name -> (tuning low..high, prior penalty). Rock/metal friendly: drop tunings are common.
 GUITAR_TUNINGS: dict[str, tuple[list[int], float]] = {
     "E Standard": ([40, 45, 50, 55, 59, 64], 0.0),
-    "Eb Standard": ([39, 44, 49, 54, 58, 63], 1.0),
-    "Drop D": ([38, 45, 50, 55, 59, 64], 1.0),
-    "D Standard": ([38, 43, 48, 53, 57, 62], 2.0),
-    "Drop C#": ([37, 44, 49, 54, 58, 63], 2.0),
-    "Drop C": ([36, 43, 48, 53, 57, 62], 2.0),
+    "Eb Standard": ([39, 44, 49, 54, 58, 63], 0.5),
+    "Drop D": ([38, 45, 50, 55, 59, 64], 0.5),
+    "D Standard": ([38, 43, 48, 53, 57, 62], 1.0),
+    "Drop C#": ([37, 44, 49, 54, 58, 63], 1.0),
+    "Drop C": ([36, 43, 48, 53, 57, 62], 1.0),
     "DADGAD": ([38, 45, 50, 55, 57, 62], 3.0),
     "Open G": ([38, 43, 50, 55, 59, 62], 3.0),
     "Open D": ([38, 45, 50, 54, 57, 62], 3.0),
-    "7-string B Standard": ([35, 40, 45, 50, 55, 59, 64], 2.5),
-    "7-string Drop A": ([33, 40, 45, 50, 55, 59, 64], 3.0),
+    "7-string B Standard": ([35, 40, 45, 50, 55, 59, 64], 2.0),
+    "7-string Drop A": ([33, 40, 45, 50, 55, 59, 64], 2.5),
 }
 BASS_TUNINGS: dict[str, tuple[list[int], float]] = {
     "E Standard": ([28, 33, 38, 43], 0.0),
-    "Eb Standard": ([27, 32, 37, 42], 1.0),
-    "Drop D": ([26, 33, 38, 43], 1.0),
-    "D Standard": ([26, 31, 36, 41], 2.0),
+    "Eb Standard": ([27, 32, 37, 42], 0.5),
+    "Drop D": ([26, 33, 38, 43], 0.5),
+    "D Standard": ([26, 31, 36, 41], 1.0),
     "5-string B": ([23, 28, 33, 38, 43], 1.5),
 }
 
@@ -58,30 +58,30 @@ def _subsample(events: list[tuple[float, list[int]]]) -> list[tuple[float, list[
 
 def _score(events, tuning, capo, prefs, polyphonic, prior, all_pitches,
            standard_low: int = 40) -> float:
+    """Lower is better. Principle: stay in standard tuning unless the low notes demand
+    otherwise; among tunings that reach the low notes, prefer comfortable fingerings
+    (e.g. one-finger power chords in drop tunings) and common tunings."""
     res = assign_frets(events, tuning, capo, prefs, polyphonic,
                        weights=W_BASS if standard_low < 35 else W)
     n = max(1, len(events))
     lowest_open = tuning[0] + capo
-    below = sum(1 for p in all_pitches if p < lowest_open)
-    score = res.total_cost / n
-    score += 3.0 * below / max(1, len(all_pitches)) * 10  # notes the tuning can't reach
-    score += 2.0 * res.dropped / n
-    low5 = float(np.percentile(all_pitches, 2)) if all_pitches else lowest_open
-    if abs(round(low5) - lowest_open) == 0:
-        score -= 0.6  # the lowest note is the lowest open string: strong drop-tuning cue
-    opens = {t + capo + 12 * k for t in tuning for k in (0, 1)}
-    open_share = sum(1 for p in all_pitches if p in opens) / max(1, len(all_pitches))
-    score -= 0.5 * open_share
+    pitches = np.asarray(all_pitches) if all_pitches else np.array([lowest_open])
+    p_low = int(round(float(np.percentile(pitches, 1))))
+    score = res.total_cost / n + 2.0 * res.dropped / n + prior
+    # notes the tuning cannot reach at all
+    score += 8.0 * float(np.mean(pitches < lowest_open))
+    # tuning lower than the music needs: no reason to tune down
+    if p_low >= standard_low and tuning[0] < standard_low:
+        score += 1.5
+    # the lowest note is the lowest open string: strong cue for that tuning
+    if p_low == lowest_open:
+        score -= 0.8
     # extended-range instruments need notes that only the extra string can play
     if len(tuning) > (4 if standard_low < 35 else 6):
         lowest_std = sorted(tuning)[1]
-        share = sum(1 for p in all_pitches if p < lowest_std) / max(1, len(all_pitches))
-        if share < 0.01:
+        if float(np.mean(pitches < lowest_std)) < 0.01:
             score += 5.0
-    # drop tunings get cheaper when the music actually goes below standard tuning
-    if min(all_pitches, default=99) < standard_low and tuning[0] < standard_low:
-        prior *= 0.3
-    return score + 0.25 * prior
+    return score
 
 
 def detect_tuning(events: list[tuple[float, list[int]]], *, bass: bool = False,
