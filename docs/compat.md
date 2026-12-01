@@ -30,7 +30,6 @@ It round-trips through `gp_import.read_gp` and `gp5.write_gp5` with every beat a
 ## Not yet verified
 
 - **Songsterr import.** It needs a logged-in browser upload, so it is still a manual check.
-- **Lyric melisma.** GP5 assigns one syllable per non-rest beat, so a syllable held over several notes needs a strategy. This is deferred to Phase 2, as the plan says.
 
 ## Updates (December 2026)
 
