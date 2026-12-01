@@ -44,3 +44,5 @@ backend/eval/results/
 # GuitarSet and other downloaded datasets/tools
 
 *.tsbuildinfo
+
+app/tests/e2e-failure.png

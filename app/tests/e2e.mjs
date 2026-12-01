@@ -172,6 +172,16 @@ try {
   log('PASS')
 } catch (e) {
   console.error(`[e2e] FAIL: ${e.message}`)
+  if (page) {
+    const state = await page.eval(`JSON.stringify({ overlay: document.querySelector('.score-overlay')?.textContent ?? null, svgs: document.querySelectorAll('.score-host svg').length, hostChildren: document.querySelector('.score-host')?.children.length ?? null, banner: document.querySelector('.banner')?.textContent ?? null })`).catch(() => null)
+    console.error(`[e2e] page state: ${state}`)
+    const shot = await page.send('Page.captureScreenshot', { format: 'png' })
+    if (shot.result?.data) {
+      const { writeFileSync } = await import('node:fs')
+      writeFileSync(join(APP, 'tests', 'e2e-failure.png'), Buffer.from(shot.result.data, 'base64'))
+      console.error('[e2e] screenshot: app/tests/e2e-failure.png')
+    }
+  }
   if (errors.length) console.error(`[e2e] renderer errors:\n  ${errors.join('\n  ')}`)
   process.exitCode = 1
 } finally {
