@@ -1,0 +1,29 @@
+# tooling / models
+.tools/
+models/
+
+# python
+backend/.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# node / electron
+node_modules/
+app/out/
+app/dist/
+
+# audio & generated
+*.wav
+*.flac
+*.mp3
+eval/results/
+
+# misc
+.env
+.DS_Store
+.vscode/
+.claude/settings.local.json
