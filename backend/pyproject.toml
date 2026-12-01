@@ -17,17 +17,22 @@ dependencies = [
   "mido>=1.3",
   "psutil>=5.9",
   "pyphen>=0.15",
+  "librosa>=0.10",
 ]
 
 [project.optional-dependencies]
+# Heavy ML stack. Install with scripts/setup.ps1 (handles CUDA torch, basic-pitch without
+# TensorFlow, and git-only packages); listed here for reference.
 ml = [
-  "librosa>=0.10",
-  "audio-separator[gpu]>=0.30",
-  "basic-pitch>=0.4",
-  "faster-whisper>=1.0",
+  "audio-separator>=0.40",
+  "onnxruntime>=1.20",
+  "faster-whisper>=1.2",
   "panns-inference>=0.1",
-  "piano-transcription-inference>=0.0.5",
+  "piano-transcription-inference>=0.0.6",
   "yt-dlp>=2025.1.1",
+  "pretty-midi>=0.2.10",
+  "beat-this @ https://github.com/CPJKU/beat_this/archive/main.zip",
+  "adtof-pytorch @ git+https://github.com/xavriley/ADTOF-pytorch.git",
 ]
 dev = [
   "pytest>=8",
