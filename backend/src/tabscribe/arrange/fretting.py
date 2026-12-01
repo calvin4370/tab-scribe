@@ -34,10 +34,11 @@ class Fingering:
     notes: list[tuple[int, int, int]]
     cost: float
     hand: float | None  # lowest fretted fret, None when all open
+    mean_string: float = 0.0
 
-    @property
-    def mean_string(self) -> float:
-        return float(np.mean([s for s, _, _ in self.notes])) if self.notes else 0.0
+    def __post_init__(self) -> None:
+        if self.notes:
+            self.mean_string = sum(s for s, _, _ in self.notes) / len(self.notes)
 
 
 @dataclass
@@ -121,7 +122,7 @@ def _score(acc: list[tuple[int, int, int]], n_str: int, prefs: FretPrefs,
     if fretted:
         span = max(fretted) - min(fretted)
         hand = float(min(fretted))
-        cost += w["span"] * span + w["height"] * float(np.mean(fretted))
+        cost += w["span"] * span + w["height"] * (sum(fretted) / len(fretted))
         if prefs.position is not None:
             cost += 0.8 * max(0.0, abs(hand - prefs.position) - 2)
     if prefs.preferOpen:
@@ -147,7 +148,16 @@ def assign_frets(events: list[tuple[float, list[int]]], tuning: list[int], capo:
     shifted_total = dropped_total = 0
 
     cand_lists: list[list[Fingering]] = []
+    memo: dict[tuple[int, ...], tuple[list[Fingering], int, int]] = {}
     for t, pitches in events:
+        key = tuple(pitches)
+        if key in memo:  # riffs repeat the same chords: reuse their candidates
+            cands, sh, dr = memo[key]
+            shifted_total += sh
+            dropped_total += dr
+            cand_lists.append(cands)
+            continue
+        sh0, dr0 = shifted_total, dropped_total
         ps, shifted = _fit_range(pitches, lo, hi)
         shifted_total += shifted
         if len(ps) > MAX_NOTES_PER_EVENT:
@@ -161,6 +171,7 @@ def assign_frets(events: list[tuple[float, list[int]]], tuning: list[int], capo:
             cands = _candidates(ps, tuning, capo, prefs, strum_hint=polyphonic, w=w)
         if not cands:
             cands = [Fingering(notes=[], cost=0.0, hand=None)]
+        memo[key] = (cands, shifted_total - sh0, dropped_total - dr0)
         cand_lists.append(cands)
 
     if shifted_total:

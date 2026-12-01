@@ -161,3 +161,22 @@ def _unit_at(grid: Grid, tick: int, subdiv: dict[int, int], default: int) -> int
     k = max(0, min(k, len(tk) - 2))
     s = subdiv.get(k, default)
     return int((tk[k + 1] - tk[k]) // s)
+
+
+_cache: dict[int, Quantized] = {}
+
+
+def quantize_cached(grid: Grid, notes: list[RawNote], **kw) -> Quantized:
+    """quantize() memoised on (grid, notes, params): most edits (capo, tuning, names, fret
+    preferences) leave timing untouched, so re-arranging skips this work."""
+    prior = kw.get("prior")
+    key = hash((grid.beat_times.tobytes(), grid.beat_ticks.tobytes(),
+                tuple((n.id, n.onset, n.offset, n.pitch, n.confidence) for n in notes),
+                tuple(sorted(prior.items())) if prior else None,
+                tuple(sorted((k, v) for k, v in kw.items() if k != "prior"))))
+    q = _cache.get(key)
+    if q is None:
+        if len(_cache) > 64:
+            _cache.clear()
+        q = _cache[key] = quantize(grid, notes, **kw)
+    return q

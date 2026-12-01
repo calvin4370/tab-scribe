@@ -84,10 +84,24 @@ def _score(events, tuning, capo, prefs, polyphonic, prior, all_pitches,
     return score
 
 
+_cache: dict[tuple, TuningGuess] = {}
+
+
 def detect_tuning(events: list[tuple[float, list[int]]], *, bass: bool = False,
                   try_capo: bool = False, prefs: FretPrefs | None = None,
                   polyphonic: bool = True) -> TuningGuess:
+    """Cached: edits that don't change a track's notes reuse the previous detection."""
     prefs = prefs or FretPrefs()
+    key = (bass, try_capo, polyphonic, prefs.model_dump_json(),
+           hash(tuple((round(t, 3), tuple(ps)) for t, ps in events)))
+    if key not in _cache:
+        if len(_cache) > 256:
+            _cache.clear()
+        _cache[key] = _detect(events, bass, try_capo, prefs, polyphonic)
+    return _cache[key]
+
+
+def _detect(events, bass, try_capo, prefs, polyphonic) -> TuningGuess:
     table = BASS_TUNINGS if bass else GUITAR_TUNINGS
     if not events:
         name = "E Standard"

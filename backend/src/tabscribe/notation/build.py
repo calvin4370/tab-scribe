@@ -18,7 +18,7 @@ from tabscribe.arrange.techniques import note_techniques
 from tabscribe.arrange.tuning_detect import BASS_TUNINGS, GUITAR_TUNINGS, detect_tuning
 from tabscribe.notation.grid import Grid, build_grid, measure_headers
 from tabscribe.notation.layout import LEvent, layout
-from tabscribe.notation.quantize import Quantized, quantize
+from tabscribe.notation.quantize import Quantized, quantize_cached
 from tabscribe.project.ir import Detected, RawTrack, ScoreIR
 from tabscribe.project.notated import TICKS_PER_QUARTER, NNote, NotatedScore, NTrack
 from tabscribe.project.settings import Settings, TrackSettings
@@ -130,7 +130,7 @@ def arrange(ir: ScoreIR, settings: Settings) -> ArrangeResult:
     drum_q: Quantized | None = None
     for t in tracks:
         if t.role == "drums" and t.notes:
-            drum_q = quantize(grid, t.notes, polyphonic=True,
+            drum_q = quantize_cached(grid, t.notes, polyphonic=True,
                               max_subdivision=settings.maxSubdivision,
                               max_len_ticks=TICKS_PER_QUARTER)
     prior = drum_q.beat_subdiv if drum_q else None
@@ -158,14 +158,14 @@ def arrange(ir: ScoreIR, settings: Settings) -> ArrangeResult:
 
         if role == "drums":
             mapped = map_drums(notes, beat_period)
-            q = quantize(grid, mapped, polyphonic=True, max_subdivision=settings.maxSubdivision,
+            q = quantize_cached(grid, mapped, polyphonic=True, max_subdivision=settings.maxSubdivision,
                          max_len_ticks=TICKS_PER_QUARTER)
             events = [LEvent(e.tick, e.end_tick, _drum_notes(e.pitches), extra={"no_tie": True})
                       for e in q.events]
             nt = NTrack(id=t.id, name=info.name, kind="percussion", gmProgram=0,
                         tuning=[0] * 6, showTab=False, showStd=True)
         elif role in FRETTED:
-            q = quantize(grid, notes, polyphonic=role not in MONOPHONIC,
+            q = quantize_cached(grid, notes, polyphonic=role not in MONOPHONIC,
                          max_subdivision=settings.maxSubdivision, prior=prior, swing=swing)
             ev_in = [(float(grid.time_at(e.tick)), e.pitches) for e in q.events]
             is_bass = role == "bass"
@@ -212,7 +212,7 @@ def arrange(ir: ScoreIR, settings: Settings) -> ArrangeResult:
             nt = NTrack(id=t.id, name=info.name, kind="fretted",
                         gmProgram=DEFAULT_PROGRAMS.get(role, 29), tuning=tuning, capo=capo)
         else:  # vocals / keys / other
-            q = quantize(grid, notes, polyphonic=role not in MONOPHONIC,
+            q = quantize_cached(grid, notes, polyphonic=role not in MONOPHONIC,
                          max_subdivision=settings.maxSubdivision, prior=prior, swing=swing)
             events = []
             dropped = 0
