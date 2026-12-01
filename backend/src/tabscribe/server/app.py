@@ -264,7 +264,7 @@ def create_app(store: ProjectStore | None = None, jobs: JobManager | None = None
         p = project_or_404(pid)
         score = _filtered_score(p, body.get("tracks"))
         with tempfile.TemporaryDirectory() as d:
-            out = write_gp5(score, Path(d) / "score.gp5")
+            out = write_gp5(score, Path(d) / "score.gp5", lyrics_mode="alphatab")
             data = out.read_bytes()
         from fastapi.responses import Response
 

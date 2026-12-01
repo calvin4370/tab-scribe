@@ -49,4 +49,5 @@ def test_gp5_roundtrip(tmp_path):
     assert {n.value for n in drums.measures[0].voices[0].beats[0].notes} == {49, 36}
 
     assert song.lyrics.trackChoice == 1
-    assert song.lyrics.lines[0].lyrics.startswith("Hel-lo world, sing a-long")
+    # GP mode: tied beat skipped, the held note gets an empty slot (double space)
+    assert song.lyrics.lines[0].lyrics == "Hel-lo world, sing a-long oh  yeah"

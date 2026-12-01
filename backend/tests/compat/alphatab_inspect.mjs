@@ -12,10 +12,13 @@ const tracks = score.tracks.map((t) => {
   const s = { name: t.name, percussion: st.isPercussion, capo: st.capo, tuning: st.tuning,
               program: t.playbackInfo.program, showTab: st.showTablature,
               showStd: st.showStandardNotation, notes: 0, palmMute: 0, bends: 0, ties: 0,
-              dead: 0, tupletBeats: 0, lyrics: [], firstPitches: [] };
+              dead: 0, tupletBeats: 0, lyrics: [], lyricBeats: [], firstPitches: [] };
   for (const bar of st.bars) for (const v of bar.voices) for (const b of v.beats) {
     if (b.tupletNumerator > 1) s.tupletBeats++;
-    if (b.lyrics) s.lyrics.push(...b.lyrics.filter(Boolean));
+    if (b.lyrics && b.lyrics.some(Boolean)) {
+      s.lyrics.push(...b.lyrics.filter(Boolean));
+      s.lyricBeats.push([bar.index + 1, v.beats.indexOf(b) + 1]);
+    }
     for (const n of b.notes) {
       s.notes++;
       if (s.firstPitches.length < 6) s.firstPitches.push(n.realValue);

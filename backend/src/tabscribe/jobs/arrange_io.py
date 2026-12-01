@@ -23,7 +23,7 @@ def rebuild(project: Project) -> ArrangeResult:
 
         raise UserFacingError("At least one track must remain: restore a deleted track.")
     rev = project.meta.settings.revision
-    write_gp5(res.score, project.path("derived", "preview.gp5"))
+    write_gp5(res.score, project.path("derived", "preview.gp5"), lyrics_mode="alphatab")
     write_json(project.path("derived", "notated.json"), res.score.model_dump(mode="json"))
     write_json(project.path("derived", "tracks.json"), {
         "revision": rev,

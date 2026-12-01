@@ -151,8 +151,13 @@ def vocals_track() -> NTrack:
           enumerate(sylls[4:])]
     for b, (s, _) in zip(m1 + m2, sylls, strict=True):
         b.lyric = s
+    # bar 3: "oh" held over two notes (melisma), then a tied note, then "yeah"
+    held = _pitched(72)[0].model_copy(update={"tieIn": True})
+    m3 = [_beat(2 * MEASURE, 4, _pitched(74)), _beat(2 * MEASURE + Q, 4, _pitched(72)),
+          _beat(2 * MEASURE + 2 * Q, 4, [held]), _beat(2 * MEASURE + 3 * Q, 4, _pitched(71))]
+    m3[0].lyric, m3[3].lyric = "oh", "yeah"
     return NTrack(id="vox", name="Vocals", kind="pitched", gmProgram=53, tuning=VIRTUAL_7,
-                  showTab=False, measures=[_measure(0, m1), _measure(1, m2)])
+                  showTab=False, measures=[_measure(0, m1), _measure(1, m2), _measure(2, m3)])
 
 
 def compat_score() -> NotatedScore:

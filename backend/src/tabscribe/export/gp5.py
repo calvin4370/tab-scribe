@@ -108,7 +108,7 @@ def _measure_ticks(m: NMeasure) -> int:
     return num * gp.Duration.quarterTime * 4 // den
 
 
-def build_song(score: NotatedScore) -> gp.Song:
+def build_song(score: NotatedScore, lyrics_mode: LyricsMode = "gp") -> gp.Song:
     song = gp.Song(title=score.title, artist=score.artist or "")
     song.key = _key_signature(score.keySignature, score.minor)
     song.tempo = score.measures[0].tempoBpm if score.measures else 120
@@ -156,7 +156,7 @@ def build_song(score: NotatedScore) -> gp.Song:
         song.tracks.append(track)
 
     if score.lyricsTrackId:
-        _write_lyrics(song, score)
+        _write_lyrics(song, score, lyrics_mode)
     return song
 
 
@@ -195,33 +195,61 @@ def _build_track(song: gp.Song, number: int, nt: NTrack, chan) -> gp.Track:
     return track
 
 
-def _write_lyrics(song: gp.Song, score: NotatedScore) -> None:
+LyricsMode = str  # "gp": Guitar Pro / MuseScore / Songsterr, "alphatab": alphaTab reader
+
+
+def lyrics_text(score: NotatedScore, track_index: int, mode: LyricsMode = "gp") -> str:
+    """Encode per-beat lyrics as a GP lyric stream.
+
+    Readers assign one chunk per sung beat; an empty chunk (written as an extra space)
+    leaves a beat without a syllable (melisma). Guitar Pro and MuseScore skip tied beats,
+    alphaTab gives them a chunk too, hence the two modes. Syllables of one word are joined
+    "Hel-lo" (a space after the hyphen breaks MuseScore); a word held over several notes
+    in mid-word drops its hyphen so later syllables stay aligned.
+    """
+    tokens: list[str | None] = []
+    for m in score.tracks[track_index].measures:
+        for b in (m.voices[0].beats if m.voices else []):
+            if b.isRest or not b.notes:
+                continue
+            tied = all(n.tieIn for n in b.notes)
+            if tied and mode == "gp":
+                continue
+            tokens.append(b.lyric.replace(" ", "+") if (b.lyric and not tied) else None)
+    while tokens and tokens[-1] is None:
+        tokens.pop()
+    out = ""
+    for i, tok in enumerate(tokens):
+        if tok is None:
+            out += " "  # empty slot
+            continue
+        nxt = tokens[i + 1] if i + 1 < len(tokens) else None
+        if tok.endswith("-") and nxt is None:
+            tok = tok.rstrip("-")
+        if out and not out.endswith("-"):
+            out += " "
+        out += tok
+    return out
+
+
+def _write_lyrics(song: gp.Song, score: NotatedScore, mode: LyricsMode = "gp") -> None:
     idx = next((i for i, t in enumerate(score.tracks) if t.id == score.lyricsTrackId), None)
     if idx is None:
         return
-    words: list[str] = []
-    first_measure = None
-    for m in score.tracks[idx].measures:
-        for b in (m.voices[0].beats if m.voices else []):
-            if b.lyric:
-                first_measure = first_measure or m.number
-                words.append(b.lyric)
-    if not words:
+    text = lyrics_text(score, idx, mode)
+    if not text.strip():
         return
-    # Syllables carry their own trailing "-" when a word continues (e.g. "hel-", "lo").
-    text = ""
-    for w in words:
-        text += w if text.endswith("-") or not text else " " + w
     song.lyrics = gp.Lyrics(
         trackChoice=idx + 1,
-        lines=[gp.LyricLine(startingMeasure=first_measure or 1, lyrics=text)]
-        + [gp.LyricLine() for _ in range(4)],
+        lines=[gp.LyricLine(startingMeasure=1, lyrics=text)] + [gp.LyricLine() for _ in range(4)],
     )
 
 
-def write_gp5(score: NotatedScore, path: str | Path) -> Path:
+def write_gp5(score: NotatedScore, path: str | Path, lyrics_mode: LyricsMode = "gp") -> Path:
+    """lyrics_mode "gp" for files people open in Guitar Pro / MuseScore / Songsterr,
+    "alphatab" for the in-app preview and the alphaTab-based .gp conversion."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    song = build_song(score)
+    song = build_song(score, lyrics_mode)
     gp.write(song, str(path), version=GP5_VERSION, encoding=ENCODING)
     return path
