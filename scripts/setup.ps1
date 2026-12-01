@@ -49,7 +49,7 @@ if (Test-Path $ffmpeg) {
 
 if ($Dev) {
     Step 'Test tools (FluidSynth, GeneralUser GS soundfont)'
-    $fs = Join-Path $Root '.toolsluidsynthinluidsynth.exe'
+    $fs = Join-Path $Root '.tools\fluidsynth\bin\fluidsynth.exe'
     if (-not (Test-Path $fs)) {
         $zip = Join-Path $env:TEMP 'tabscribe-fluidsynth.zip'
         Invoke-WebRequest 'https://github.com/FluidSynth/fluidsynth/releases/download/v2.6.3/fluidsynth-v2.6.3-win10-x64-cpp11.zip' -OutFile $zip
@@ -57,7 +57,7 @@ if ($Dev) {
         if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
         Expand-Archive $zip -DestinationPath $tmp
         $dir = Get-ChildItem $tmp -Directory | Select-Object -First 1
-        Move-Item $dir.FullName (Join-Path $Root '.toolsluidsynth')
+        Move-Item $dir.FullName (Join-Path $Root '.tools\fluidsynth')
         Remove-Item $zip, $tmp -Recurse -Force -ErrorAction SilentlyContinue
     }
     $sf = Join-Path $Root '.tools\soundfonts\GeneralUser-GS.sf2'

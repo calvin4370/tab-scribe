@@ -89,7 +89,7 @@ cd backend
 .venv\Scripts\python.exe -m pytest -m slow             # synthetic-song accuracy gates + robustness (~3 min, GPU)
 .venv\Scripts\python.exe -m tabscribe.devtools.golden  # accuracy report on synthetic songs
 .venv\Scripts\python.exe -m tabscribe.devtools.compare out.gp5 reference.gp5   # score against a reference tab
-cd ..pp
+cd ..\app
 npm run dev                                             # hot-reloading app
 npm run build; npm run test:e2e                         # drives the real desktop app end to end
 ```
