@@ -167,6 +167,16 @@ export class Api {
     return r.arrayBuffer()
   }
 
+  async scoreGp5(id: string, tracks: string[]): Promise<ArrayBuffer> {
+    const r = await fetch(`${this.baseUrl}/projects/${id}/score.gp5`, {
+      method: 'POST',
+      headers: { 'X-Token': this.token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tracks })
+    })
+    if (!r.ok) throw new ApiError(r.status, 'could not build the score')
+    return r.arrayBuffer()
+  }
+
   async audioBytes(id: string, stem: string): Promise<ArrayBuffer> {
     const r = await fetch(`${this.baseUrl}/projects/${id}/audio/${stem}`, { headers: { 'X-Token': this.token } })
     if (!r.ok) throw new ApiError(r.status, `audio ${stem} not available`)

@@ -13,6 +13,7 @@ const api = {
     ipcRenderer.invoke('dialog:saveFile', opts),
   chooseFolder: (): Promise<string | null> => ipcRenderer.invoke('dialog:chooseFolder'),
   reveal: (path: string) => ipcRenderer.invoke('shell:reveal', path),
+  writeFile: (path: string, data: Uint8Array): Promise<string> => ipcRenderer.invoke('file:write', path, data),
   pathForFile: (file: File): string => webUtils.getPathForFile(file)
 }
 

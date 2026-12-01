@@ -1,7 +1,15 @@
 import { useState } from 'react'
 import { Api, ProjectSummary } from '../lib/api'
+import { gp5ToGp7 } from '../lib/gp7'
 
-type Format = 'gp5' | 'midi' | 'stems'
+type Format = 'gp' | 'gp5' | 'midi' | 'stems'
+
+const EXT: Record<Format, { ext: string; label: string }> = {
+  gp: { ext: 'gp', label: 'Guitar Pro 7/8' },
+  gp5: { ext: 'gp5', label: 'Guitar Pro 5' },
+  midi: { ext: 'mid', label: 'MIDI' },
+  stems: { ext: '', label: 'Folder' }
+}
 
 export default function ExportDialog({
   api,
@@ -13,7 +21,7 @@ export default function ExportDialog({
   onClose: () => void
 }) {
   const tracks = project.arranged?.tracks ?? []
-  const [format, setFormat] = useState<Format>('gp5')
+  const [format, setFormat] = useState<Format>('gp')
   const [selected, setSelected] = useState<string[]>(
     tracks.filter((t) => project.settings.tracks[t.id]?.export ?? true).map((t) => t.id)
   )
@@ -29,15 +37,20 @@ export default function ExportDialog({
     if (format === 'stems') path = await window.tabscribe.chooseFolder()
     else
       path = await window.tabscribe.saveFile({
-        defaultName: `${safeTitle}.${format === 'gp5' ? 'gp5' : 'mid'}`,
-        ext: format === 'gp5' ? 'gp5' : 'mid',
-        label: format === 'gp5' ? 'Guitar Pro 5' : 'MIDI'
+        defaultName: `${safeTitle}.${EXT[format].ext}`,
+        ext: EXT[format].ext,
+        label: EXT[format].label
       })
     if (!path) return
     setBusy(true)
     try {
-      const r = await api.exportTo(project.id, format, path, format === 'stems' ? undefined : selected)
-      setResult(r.written)
+      if (format === 'gp') {
+        const gp = gp5ToGp7(await api.scoreGp5(project.id, selected))
+        setResult([await window.tabscribe.writeFile(path, gp)])
+      } else {
+        const r = await api.exportTo(project.id, format, path, format === 'stems' ? undefined : selected)
+        setResult(r.written)
+      }
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -50,15 +63,17 @@ export default function ExportDialog({
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <h3>Export</h3>
         <div className="segmented full">
-          {(['gp5', 'midi', 'stems'] as Format[]).map((f) => (
+          {(['gp', 'gp5', 'midi', 'stems'] as Format[]).map((f) => (
             <button key={f} className={format === f ? 'on' : ''} onClick={() => setFormat(f)}>
-              {f === 'gp5' ? 'Guitar Pro (.gp5)' : f === 'midi' ? 'MIDI' : 'Audio stems'}
+              {f === 'gp' ? '.gp' : f === 'gp5' ? '.gp5' : f === 'midi' ? 'MIDI' : 'Stems'}
             </button>
           ))}
         </div>
         <p className="muted small">
-          {format === 'gp5'
-            ? 'Opens in Songsterr (upload), MuseScore, Guitar Pro and TuxGuitar.'
+          {format === 'gp'
+            ? 'Modern Guitar Pro 7/8 format. Opens in Songsterr, MuseScore and Guitar Pro 7+.'
+            : format === 'gp5'
+            ? 'Classic Guitar Pro 5. Opens everywhere: Songsterr, MuseScore, Guitar Pro 5+ and TuxGuitar.'
             : format === 'midi'
               ? 'One MIDI track per instrument, for DAWs and notation apps.'
               : 'The separated instruments as FLAC files.'}

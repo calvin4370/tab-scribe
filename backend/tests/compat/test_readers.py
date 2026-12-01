@@ -69,3 +69,28 @@ def test_musescore_reads_compat(compat_file, tmp_path):
     pitches = sorted(int(p) for p in re.findall(r"<pitch>(\d+)</pitch>", first_chord))
     frets = sorted(int(f) for f in re.findall(r"<fret>(\d+)</fret>", first_chord))
     assert pitches == [45, 49, 52, 57, 61, 69] and frets == [0, 0, 0, 2, 3, 3]
+
+
+@pytest.mark.skipif(MUSESCORE is None or not ALPHATAB_PKG.exists() or not shutil.which("node"),
+                    reason="needs alphaTab (app/node_modules) and MuseScore 4")
+def test_gp7_export_opens_in_musescore(compat_file, tmp_path):
+    gp = tmp_path / "compat.gp"
+    env = {**os.environ, "ALPHATAB_RESOLVE_FROM": str(REPO / "app" / "package.json")}
+    subprocess.run(["node", str(Path(__file__).with_name("gp7_convert.mjs")), str(compat_file),
+                    str(gp)], check=True, capture_output=True, env=env)
+    assert zipfile.is_zipfile(gp)  # .gp is a zip container with Content/score.gpif
+    with zipfile.ZipFile(gp) as z:
+        assert "Content/score.gpif" in z.namelist()
+    out = tmp_path / "from_gp.mscz"
+    subprocess.run([MUSESCORE, "-o", str(out), str(gp)], check=True, timeout=180,
+                   capture_output=True)
+    with zipfile.ZipFile(out) as z:
+        mscx = z.read(next(n for n in z.namelist() if n.endswith(".mscx"))).decode()
+    names = list(dict.fromkeys(n for n in re.findall(r"<trackName>(.*?)</trackName>", mscx) if n))
+    assert names == ["Vocals", "Rhythm Guitar", "Lead Guitar (Drop D)", "Bass", "Piano", "Drums"]
+    assert len(re.findall(r"<Lyrics>", mscx)) == 6
+    assert len(re.findall(r"<Tempo>", mscx)) >= 2
+    gtr_staff = mscx.split('<Staff id="2">')[1]
+    first_chord = gtr_staff.split("</Chord>")[0]
+    pitches = sorted(int(p) for p in re.findall(r"<pitch>(\d+)</pitch>", first_chord))
+    assert pitches == [45, 49, 52, 57, 61, 69]  # capo 2 survives the conversion

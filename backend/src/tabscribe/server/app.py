@@ -239,6 +239,22 @@ def create_app(store: ProjectStore | None = None, jobs: JobManager | None = None
         p = project_or_404(pid)
         return await run_in_threadpool(_export, p, body)
 
+    @app.post("/projects/{pid}/score.gp5", dependencies=[Depends(auth)])
+    async def score_bytes(pid: str, body: dict):
+        """GP5 bytes for the selected tracks (the app converts them to .gp with alphaTab)."""
+        import tempfile
+
+        from tabscribe.export.gp5 import write_gp5
+
+        p = project_or_404(pid)
+        score = _filtered_score(p, body.get("tracks"))
+        with tempfile.TemporaryDirectory() as d:
+            out = write_gp5(score, Path(d) / "score.gp5")
+            data = out.read_bytes()
+        from fastapi.responses import Response
+
+        return Response(data, media_type="application/octet-stream")
+
     @app.post("/shutdown", dependencies=[Depends(auth)])
     def shutdown() -> JSONResponse:
         app.state.jobs.shutdown()
@@ -251,7 +267,6 @@ def create_app(store: ProjectStore | None = None, jobs: JobManager | None = None
 def _export(p: Project, body: ExportRequest) -> dict:
     from tabscribe.export.gp5 import write_gp5
     from tabscribe.export.midi import write_midi
-    from tabscribe.project.notated import NotatedScore
 
     dst = Path(body.path)
     if body.format == "stems":
@@ -266,12 +281,20 @@ def _export(p: Project, body: ExportRequest) -> dict:
             written.append(str(out))
         return {"written": written}
 
+    score = _filtered_score(p, body.tracks)
+    out = write_gp5(score, dst) if body.format == "gp5" else write_midi(score, dst)
+    return {"written": [str(out)]}
+
+
+def _filtered_score(p: Project, tracks: list[str] | None):
+    from tabscribe.project.notated import NotatedScore
+
     nf = p.path("derived", "notated.json")
     if not nf.exists():
         raise HTTPException(409, "not arranged yet")
     score = NotatedScore.model_validate(read_json(nf))
     settings = p.meta.settings
-    keep = set(body.tracks) if body.tracks is not None else {
+    keep = set(tracks) if tracks is not None else {
         t.id for t in score.tracks
         if settings.tracks.get(t.id, None) is None or settings.tracks[t.id].export}
     score.tracks = [t for t in score.tracks if t.id in keep]
@@ -279,5 +302,4 @@ def _export(p: Project, body: ExportRequest) -> dict:
         score.lyricsTrackId = None
     if not score.tracks:
         raise HTTPException(400, "no tracks selected")
-    out = write_gp5(score, dst) if body.format == "gp5" else write_midi(score, dst)
-    return {"written": [str(out)]}
+    return score

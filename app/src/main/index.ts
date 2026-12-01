@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { Backend } from './backend'
 
@@ -74,6 +75,10 @@ if (!app.requestSingleInstanceLock()) {
       return r.canceled ? null : r.filePaths[0]
     })
     ipcMain.handle('shell:reveal', (_e, path: string) => shell.showItemInFolder(path))
+    ipcMain.handle('file:write', async (_e, path: string, data: Uint8Array) => {
+      await writeFile(path, data)
+      return path
+    })
 
     createWindow()
     backend.start()
