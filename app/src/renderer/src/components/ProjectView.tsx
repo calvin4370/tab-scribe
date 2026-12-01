@@ -173,6 +173,13 @@ function Workspace({
     return () => cancelAnimationFrame(raf)
   }, [playing, mode, timeMap, arranged])
 
+  // alphaTab's state events are unreliable before the synth is fully initialised: poll
+  useEffect(() => {
+    if (mode !== 'synth') return
+    const t = setInterval(() => setPlaying(!!score.current?.synthPlaying()), 250)
+    return () => clearInterval(t)
+  }, [mode])
+
   const togglePlay = useCallback(() => {
     if (mode === 'synth') {
       score.current?.synthPlayPause()

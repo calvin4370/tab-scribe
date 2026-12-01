@@ -23,6 +23,9 @@ W = {
     "move": 3.0,          # per fret of hand movement between events (scaled by time gap)
     "string_jump": 0.3,   # per string of average string movement
 }
+# Bass lines sit low on the neck and use open strings freely.
+W_BASS = {**W, "height": 0.15, "open_single": 0.5, "move": 2.0}
+
 
 
 @dataclass
@@ -62,7 +65,7 @@ def _fit_range(pitches: list[int], lo: int, hi: int) -> tuple[list[int], int]:
 
 
 def _candidates(pitches: list[int], tuning: list[int], capo: int, prefs: FretPrefs,
-                strum_hint: bool) -> list[Fingering]:
+                strum_hint: bool, w: dict) -> list[Fingering]:
     n_str = len(tuning)
     options = []
     for p in pitches:
@@ -87,7 +90,7 @@ def _candidates(pitches: list[int], tuning: list[int], capo: int, prefs: FretPre
                     return
                 if len(fretted) > 4 and not _is_barre(acc):
                     return
-            results.append(_score(acc, n_str, prefs, strum_hint))
+            results.append(_score(acc, n_str, prefs, strum_hint, w))
             return
         for s_idx, fret in options[i]:
             if s_idx in used:
@@ -110,7 +113,7 @@ def _is_barre(acc: list[tuple[int, int, int]]) -> bool:
 
 
 def _score(acc: list[tuple[int, int, int]], n_str: int, prefs: FretPrefs,
-           strum_hint: bool) -> Fingering:
+           strum_hint: bool, w: dict) -> Fingering:
     fretted = [f for _, f, _ in acc if f > 0]
     opens = len(acc) - len(fretted)
     cost = 0.0
@@ -118,11 +121,11 @@ def _score(acc: list[tuple[int, int, int]], n_str: int, prefs: FretPrefs,
     if fretted:
         span = max(fretted) - min(fretted)
         hand = float(min(fretted))
-        cost += W["span"] * span + W["height"] * float(np.mean(fretted))
+        cost += w["span"] * span + w["height"] * float(np.mean(fretted))
         if prefs.position is not None:
             cost += 0.8 * max(0.0, abs(hand - prefs.position) - 2)
     if prefs.preferOpen:
-        cost -= (W["open_chord"] if len(acc) > 1 else W["open_single"]) * opens
+        cost -= (w["open_chord"] if len(acc) > 1 else w["open_single"]) * opens
     else:
         cost += 0.3 * opens
     if strum_hint and len(acc) >= 3:
@@ -133,8 +136,10 @@ def _score(acc: list[tuple[int, int, int]], n_str: int, prefs: FretPrefs,
 
 
 def assign_frets(events: list[tuple[float, list[int]]], tuning: list[int], capo: int = 0,
-                 prefs: FretPrefs | None = None, polyphonic: bool = True) -> FretResult:
+                 prefs: FretPrefs | None = None, polyphonic: bool = True,
+                 weights: dict | None = None) -> FretResult:
     """events: (onset_seconds, pitches). Returns one Fingering per event."""
+    w = weights or W
     prefs = prefs or FretPrefs()
     lo = tuning[0] + capo
     hi = tuning[-1] + capo + prefs.maxFret
@@ -148,12 +153,12 @@ def assign_frets(events: list[tuple[float, list[int]]], tuning: list[int], capo:
         if len(ps) > MAX_NOTES_PER_EVENT:
             dropped_total += len(ps) - MAX_NOTES_PER_EVENT
             ps = _thin(ps, MAX_NOTES_PER_EVENT)
-        cands = _candidates(ps, tuning, capo, prefs, strum_hint=polyphonic)
+        cands = _candidates(ps, tuning, capo, prefs, strum_hint=polyphonic, w=w)
         while not cands and ps:
             # drop the note that is most likely an artefact (middle voices first)
             ps = _thin(ps, len(ps) - 1)
             dropped_total += 1
-            cands = _candidates(ps, tuning, capo, prefs, strum_hint=polyphonic)
+            cands = _candidates(ps, tuning, capo, prefs, strum_hint=polyphonic, w=w)
         if not cands:
             cands = [Fingering(notes=[], cost=0.0, hand=None)]
         cand_lists.append(cands)
@@ -189,10 +194,10 @@ def assign_frets(events: list[tuple[float, list[int]]], tuning: list[int], capo:
             trans = np.zeros(len(cost))
             if not np.isnan(cur_hand[j]):
                 d = np.abs(cur_hand[j] - carried_hand)
-                trans += np.where(np.isnan(d), 0.0, W["move"] * d * g)
+                trans += np.where(np.isnan(d), 0.0, w["move"] * d * g)
             if not np.isnan(cur_strings[j]):
                 d = np.abs(cur_strings[j] - prev_strings)
-                trans += np.where(np.isnan(d), 0.0, W["string_jump"] * d)
+                trans += np.where(np.isnan(d), 0.0, w["string_jump"] * d)
             if c.notes:
                 trans -= 0.5 * np.array([k == cur_keys[j] for k in prev_keys], dtype=float)
             tot = cost + trans

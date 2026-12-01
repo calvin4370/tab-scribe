@@ -9,6 +9,7 @@ export interface ScoreHandle {
   synthPlayPause(): void
   synthStop(): void
   synthTick(): number
+  synthPlaying(): boolean
   setSynthVolume(v: number): void
   setTrackMute(index: number, mute: boolean): void
 }
@@ -126,6 +127,9 @@ const ScoreView = forwardRef<ScoreHandle, Props>(function ScoreView(props, ref) 
     },
     synthTick() {
       return at.current?.tickPosition ?? 0
+    },
+    synthPlaying() {
+      return at.current?.playerState === alphaTab.synth.PlayerState.Playing
     },
     setSynthVolume(v: number) {
       if (at.current) at.current.masterVolume = v

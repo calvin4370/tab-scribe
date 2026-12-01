@@ -11,7 +11,7 @@ import numpy as np
 
 from tabscribe.analysis.key import detect_key, key_signature
 from tabscribe.arrange.drums_map import map_drums
-from tabscribe.arrange.fretting import assign_frets
+from tabscribe.arrange.fretting import W_BASS, assign_frets
 from tabscribe.arrange.guitar_roles import split_roles
 from tabscribe.arrange.keys_strings import VIRTUAL_TUNING, assign_strings
 from tabscribe.arrange.techniques import note_techniques
@@ -176,13 +176,15 @@ def arrange(ir: ScoreIR, settings: Settings) -> ArrangeResult:
                 info.tuningConfidence = 1.0
                 capo_guess = 0
             else:
-                guess = detect_tuning(ev_in, bass=is_bass,
-                                      try_capo=role in ("rhythm_guitar", "guitar"),
+                # Capo is never guessed: band music (rock, metal, J-rock) almost never uses
+                # one and a wrong guess makes the tab unreadable. Users set it manually.
+                guess = detect_tuning(ev_in, bass=is_bass, try_capo=False,
                                       prefs=ts.fret, polyphonic=not is_bass)
                 tuning, capo_guess = guess.tuning, guess.capo
                 info.tuningName, info.tuningConfidence = guess.name, guess.confidence
             capo = ts.capo if ts.capo is not None else capo_guess
-            fr = assign_frets(ev_in, tuning, capo, ts.fret, polyphonic=not is_bass)
+            fr = assign_frets(ev_in, tuning, capo, ts.fret, polyphonic=not is_bass,
+                              weights=W_BASS if is_bass else None)
             info.warnings.extend(fr.warnings)
             events = []
             for e, fing in zip(q.events, fr.fingerings, strict=True):

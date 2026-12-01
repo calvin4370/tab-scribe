@@ -54,3 +54,12 @@ def test_detects_drop_d_from_one_finger_power_chords():
 
 def test_detects_standard_for_e_riff():
     assert detect_tuning(riff(40)).tuning == E_STD
+
+
+def test_bass_line_stays_low_on_the_neck():
+    from tabscribe.arrange.fretting import W_BASS
+
+    line = [33, 36, 38, 40, 41, 43, 45, 43]  # A1 .. A2
+    r = assign_frets([(i * 0.3, [p]) for i, p in enumerate(line)], [28, 33, 38, 43],
+                     polyphonic=False, weights=W_BASS)
+    assert max(f for fing in r.fingerings for _, f, _ in fing.notes) <= 7
