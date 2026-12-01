@@ -80,8 +80,8 @@ def stem_activity(stem: Path, mix_db: float, gate_db: float = -45.0,
     gated = np.concatenate([f for f, a in zip(frames, act, strict=False) if a]) if act.any() \
         else np.zeros(1)
     energy = rms_db(gated)
-    return StemActivity(frac >= min_fraction and energy >= mix_db - max_below_mix_db, frac,
-                        energy)
+    significant = bool(frac >= min_fraction and energy >= mix_db - max_below_mix_db)
+    return StemActivity(significant, float(frac), float(energy))
 
 
 def tag_stem(stem: Path, families: set[str] | None = None,

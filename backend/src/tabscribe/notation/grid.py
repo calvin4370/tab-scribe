@@ -272,24 +272,50 @@ def measure_headers(grid: Grid, tempo_mode: str = "auto") -> list[MeasureHeader]
         secs.append(t0)
         bpms.append(60.0 * quarters / dur)
     bpms_arr = np.array(bpms)
-    intervals = np.diff(bt)
-    cv = float(np.std(intervals) / np.mean(intervals)) if len(intervals) > 1 else 0.0
-
-    if tempo_mode == "constant" or (tempo_mode == "auto" and cv < 0.03):
-        const = int(round(float(np.median(bpms_arr))))
-        ints = [const] * len(bpms)
-    else:
+    med = float(np.median(bpms_arr)) if len(bpms_arr) else 120.0
+    if tempo_mode == "follow":
         ints, carry = [], 0.0
-        for bpm in bpms:
+        for bpm in bpms:  # error diffusion keeps cumulative playback time on the audio
             target = bpm + carry
-            chosen = int(round(target))
-            chosen = max(20, min(400, chosen))
+            chosen = max(20, min(400, int(round(target))))
             carry = target - chosen
             ints.append(chosen)
+    elif tempo_mode == "constant":
+        ints = [int(round(med))] * len(bpms)
+    else:
+        ints = _tempo_sections(bpms_arr)
 
     tick = 0
     for i, m in enumerate(grid.measures):
         out.append(MeasureHeader(number=i + 1, startTick=tick, startSec=secs[i],
                                  timeSig=m.time_sig, tempoBpm=ints[i]))
         tick += m.n_beats * m.beat_ticks
+    return out
+
+
+def _tempo_sections(bpms: np.ndarray, rel: float = 0.04, hold: int = 2) -> list[int]:
+    """Piecewise-constant tempo: start a new section only when the (median-smoothed) tempo
+    departs more than `rel` from the current section for at least `hold` measures."""
+    n = len(bpms)
+    if n == 0:
+        return []
+    k = 2
+    smooth = np.array([np.median(bpms[max(0, i - k):i + k + 1]) for i in range(n)])
+    sections: list[tuple[int, int]] = []
+    start = 0
+    cur = smooth[0]
+    i = 1
+    while i < n:
+        if abs(smooth[i] - cur) / cur > rel and all(
+                abs(smooth[j] - cur) / cur > rel for j in range(i, min(n, i + hold))):
+            sections.append((start, i))
+            start, cur = i, smooth[i]
+        else:
+            cur = float(np.median(smooth[start:i + 1]))
+        i += 1
+    sections.append((start, n))
+    out: list[int] = []
+    for a, b in sections:
+        t = int(round(float(np.median(bpms[a:b]))))
+        out.extend([max(20, min(400, t))] * (b - a))
     return out

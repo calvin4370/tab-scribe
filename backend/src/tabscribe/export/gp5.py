@@ -11,6 +11,9 @@ from tabscribe.project.notated import NBeat, NMeasure, NNote, NotatedScore, NTra
 
 PERCUSSION_CHANNEL = 9
 GP5_VERSION = (5, 1, 0)
+# Text is written as UTF-8 so titles, track names and lyrics in any script survive.
+# MuseScore reads it natively; alphaTab needs `importer.encoding = "utf-8"` (set in the app).
+ENCODING = "utf-8"
 
 
 def _channels():
@@ -220,5 +223,5 @@ def write_gp5(score: NotatedScore, path: str | Path) -> Path:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     song = build_song(score)
-    gp.write(song, str(path), version=GP5_VERSION)
+    gp.write(song, str(path), version=GP5_VERSION, encoding=ENCODING)
     return path

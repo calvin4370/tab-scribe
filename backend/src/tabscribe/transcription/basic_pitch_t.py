@@ -24,7 +24,7 @@ class BPParams:
 
 
 # instrument-specific defaults
-GUITAR = BPParams(onset_threshold=0.5, frame_threshold=0.3, min_hz=70.0, max_hz=1400.0)
+GUITAR = BPParams(onset_threshold=0.5, frame_threshold=0.25, min_hz=70.0, max_hz=1400.0)
 BASS = BPParams(onset_threshold=0.45, frame_threshold=0.3, min_hz=27.0, max_hz=400.0,
                 min_note_ms=70.0)
 MELODIC = BPParams(onset_threshold=0.5, frame_threshold=0.3)

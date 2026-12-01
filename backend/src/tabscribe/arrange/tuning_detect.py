@@ -71,6 +71,12 @@ def _score(events, tuning, capo, prefs, polyphonic, prior, all_pitches,
     opens = {t + capo + 12 * k for t in tuning for k in (0, 1)}
     open_share = sum(1 for p in all_pitches if p in opens) / max(1, len(all_pitches))
     score -= 0.5 * open_share
+    # extended-range instruments need notes that only the extra string can play
+    if len(tuning) > (4 if standard_low < 35 else 6):
+        lowest_std = sorted(tuning)[1]
+        share = sum(1 for p in all_pitches if p < lowest_std) / max(1, len(all_pitches))
+        if share < 0.01:
+            score += 5.0
     # drop tunings get cheaper when the music actually goes below standard tuning
     if min(all_pitches, default=99) < standard_low and tuning[0] < standard_low:
         prior *= 0.3

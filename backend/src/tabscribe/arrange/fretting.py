@@ -14,6 +14,16 @@ from tabscribe.project.settings import FretPrefs
 TOP_K = 24
 MAX_NOTES_PER_EVENT = 6
 
+# Cost weights (tuned against reference tabs; see devtools/compare.py)
+W = {
+    "span": 1.0,          # per fret of stretch inside a shape
+    "height": 0.02,       # per fret of average position (pulls towards the nut)
+    "open_chord": 0.5,    # bonus per open string in a chord
+    "open_single": 0.0,   # bonus for an open string in a single-note line
+    "move": 3.0,          # per fret of hand movement between events (scaled by time gap)
+    "string_jump": 0.3,   # per string of average string movement
+}
+
 
 @dataclass
 class Fingering:
@@ -108,11 +118,11 @@ def _score(acc: list[tuple[int, int, int]], n_str: int, prefs: FretPrefs,
     if fretted:
         span = max(fretted) - min(fretted)
         hand = float(min(fretted))
-        cost += 1.0 * span + 0.15 * float(np.mean(fretted))
+        cost += W["span"] * span + W["height"] * float(np.mean(fretted))
         if prefs.position is not None:
             cost += 0.8 * max(0.0, abs(hand - prefs.position) - 2)
     if prefs.preferOpen:
-        cost -= 0.7 * opens
+        cost -= (W["open_chord"] if len(acc) > 1 else W["open_single"]) * opens
     else:
         cost += 0.3 * opens
     if strum_hint and len(acc) >= 3:
@@ -179,10 +189,10 @@ def assign_frets(events: list[tuple[float, list[int]]], tuning: list[int], capo:
             trans = np.zeros(len(cost))
             if not np.isnan(cur_hand[j]):
                 d = np.abs(cur_hand[j] - carried_hand)
-                trans += np.where(np.isnan(d), 0.0, 2.0 * d * g)
+                trans += np.where(np.isnan(d), 0.0, W["move"] * d * g)
             if not np.isnan(cur_strings[j]):
                 d = np.abs(cur_strings[j] - prev_strings)
-                trans += np.where(np.isnan(d), 0.0, 0.3 * d)
+                trans += np.where(np.isnan(d), 0.0, W["string_jump"] * d)
             if c.notes:
                 trans -= 0.5 * np.array([k == cur_keys[j] for k in prev_keys], dtype=float)
             tot = cost + trans

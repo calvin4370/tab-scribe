@@ -54,6 +54,7 @@ def _features(notes: list[RawNote], n_beats: int, prev_patterns: list[np.ndarray
     rep = max((float(pat @ p) for p in prev_patterns if p.any()), default=0.0)
     pans = [n.pan for n in notes if n.pan is not None]
     return dict(chord=chord_frac, pitch=med, density=density, bends=bends, rep=rep,
+                layer=_layered_share(notes, min_chords=2),
                 pan=float(np.mean(pans)) if pans else None, pattern=pat)
 
 
@@ -104,7 +105,7 @@ def split_roles(notes: list[RawNote], measure_bounds: list[tuple[float, float, i
         lead = 1.5 * (1 - f["chord"]) + 1.0 * z + 0.3 * f["density"] + 1.2 * min(f["bends"], 3) \
             - 1.0 * f["rep"]
         rhythm = 2.0 * f["chord"] - 0.8 * z + 0.6 * f["rep"]
-        both = min(lead, rhythm) + 0.8 * f["chord"] * (1 - f["chord"]) * 4 - 0.5
+        both = min(lead, rhythm) - 0.5 + 3.0 * f["layer"] * (max(lead, rhythm) - min(lead, rhythm) + 1)
         em[i] = [-5.0, rhythm, lead, both]
     path = [STATES[s] for s in _viterbi(em)]
 
@@ -120,33 +121,98 @@ def split_roles(notes: list[RawNote], measure_bounds: list[tuple[float, float, i
             lead.extend(ld)
 
     lead_measures = sum(1 for p in path if p in ("L", "B"))
-    single = len(lead) < min_lead_share * len(notes) or lead_measures < min_lead_measures \
-        or not rhythm
+    # Two guitars need evidence of two simultaneous parts: single notes sounding on top of
+    # still-ringing chords, or two distinct stereo positions. A single guitarist
+    # alternating between riffs and chords stays one track.
+    simultaneous = _layered_share(notes) >= 0.3 or _pan_bimodal(notes)
+    single = (not simultaneous or len(lead) < min_lead_share * len(notes)
+              or lead_measures < min_lead_measures or not rhythm)
     if single:
         return RoleSplit(list(notes), [], path, True)
     return RoleSplit(rhythm, lead, path, False)
 
 
+def _body_top(pitches: list[int], gap: int = 7) -> int:
+    """Highest pitch of a chord's contiguous body; notes more than `gap` semitones above
+    the rest are a melody riding on top."""
+    ps = sorted(pitches)
+    top = ps[0]
+    for p in ps[1:]:
+        if p - top > gap:
+            break
+        top = p
+    return top
+
+
 def _skyline(notes: list[RawNote]) -> tuple[list[RawNote], list[RawNote]]:
-    """In mixed measures, chords -> rhythm; single notes well above the recent chord top
-    -> lead; ambiguous single notes are resolved by stereo pan when it is informative."""
+    """In mixed measures: chord bodies -> rhythm; notes above the chord bodies -> lead;
+    ambiguous single notes are resolved by stereo pan when it is informative."""
     rhythm, lead = [], []
     cl = _clusters(notes)
-    chord_tops = [max(x.pitch for x in c) for c in cl if len({x.pitch for x in c}) >= 2]
-    top = float(np.median(chord_tops)) if chord_tops else None
+    tops = [_body_top([x.pitch for x in c]) for c in cl if len({x.pitch for x in c}) >= 2]
+    ceiling = float(np.median(tops)) if tops else None
     rpans = [x.pan for c in cl if len(c) >= 2 for x in c if x.pan is not None]
     rpan = float(np.mean(rpans)) if rpans else None
     for c in cl:
         if len({x.pitch for x in c}) >= 2:
-            rhythm.extend(c)
+            top = _body_top([x.pitch for x in c])
+            for x in c:
+                (rhythm if x.pitch <= top else lead).append(x)
             continue
         n = c[0]
-        if top is not None and n.pitch > top + 2:
+        if ceiling is None or n.pitch > ceiling + 2:
             lead.append(n)
         elif rpan is not None and n.pan is not None and abs(n.pan - rpan) > 0.4:
-            lead.append(n)
-        elif top is None:
             lead.append(n)
         else:
             rhythm.append(n)
     return rhythm, lead
+
+
+def _pan_bimodal(notes: list[RawNote], min_sep: float = 0.4) -> bool:
+    """True when note pans form two well separated clusters that play *different* parts.
+    Double-tracked guitars (the same part panned hard left/right) don't count."""
+    with_pan = [n for n in notes if n.pan is not None]
+    pans = np.array([n.pan for n in with_pan])
+    if len(pans) < 50 or np.std(pans) < 0.15:
+        return False
+    a, b = np.percentile(pans, 25), np.percentile(pans, 75)
+    for _ in range(20):  # 1-D 2-means
+        is_left = np.abs(pans - a) <= np.abs(pans - b)
+        if is_left.all() or not is_left.any():
+            return False
+        a, b = pans[is_left].mean(), pans[~is_left].mean()
+    small = min(is_left.sum(), (~is_left).sum()) / len(pans)
+    if abs(a - b) <= min_sep or small <= 0.15:
+        return False
+    left = [n for n, f in zip(with_pan, is_left, strict=True) if f]
+    right = [n for n, f in zip(with_pan, is_left, strict=True) if not f]
+
+    def profile(ns):
+        cl = _clusters(ns)
+        chord = sum(1 for c in cl if len({x.pitch for x in c}) >= 2) / max(1, len(cl))
+        return chord, float(np.median([n.pitch for n in ns]))
+
+    (ca, pa), (cb, pb) = profile(left), profile(right)
+    return abs(ca - cb) > 0.3 or abs(pa - pb) > 7
+
+
+def _layered_share(notes: list[RawNote], min_chords: int = 8) -> float:
+    """Share of single (non-chord) notes that start while a chord is still sounding and
+    sit above that chord: the signature of a second guitar playing over a rhythm part."""
+    cl = _clusters(notes)
+    chords = [(c[0].onset, max(x.offset for x in c), float(np.median([x.pitch for x in c])))
+              for c in cl if len({x.pitch for x in c}) >= 2]
+    singles = [c[0] for c in cl if len({x.pitch for x in c}) == 1]
+    if len(chords) < min_chords or not singles:
+        return 0.0
+    starts = np.array([c[0] for c in chords])
+    layered = 0
+    for n in singles:
+        i = int(np.searchsorted(starts, n.onset, side="right")) - 1
+        if i < 0:
+            continue
+        onset, offset, top = chords[i]
+        if n.onset - onset > CHORD_WINDOW and n.onset < offset - 0.05 and n.pitch > top:
+            layered += 1
+    return layered / len(singles)

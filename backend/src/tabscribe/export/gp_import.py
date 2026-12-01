@@ -130,8 +130,16 @@ def _track(t: gp.Track, headers: list[MeasureHeader]) -> NTrack:
     )
 
 
+def _parse(path: str | Path) -> gp.Song:
+    """Our files are UTF-8; files authored in Guitar Pro use the Windows code page."""
+    try:
+        return gp.parse(str(path), encoding="utf-8")
+    except UnicodeDecodeError:
+        return gp.parse(str(path), encoding="cp1252")
+
+
 def read_gp(path: str | Path) -> NotatedScore:
-    song = gp.parse(str(path))
+    song = _parse(path)
     tempos = _tempo_map(song)
     headers: list[MeasureHeader] = []
     sec = 0.0

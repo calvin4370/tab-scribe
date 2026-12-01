@@ -1,0 +1,429 @@
+"""The processing pipeline: heavy cached stages, then the light arrange stage.
+
+Each stage has a cache key derived from its own version + params + the keys of the stages
+it depends on (so changing an upstream stage invalidates everything downstream). Stage
+outputs live in the project folder; the manifest in project.json records keys/outputs.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+import traceback
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+
+from tabscribe.audio.io import duration_sec, read_audio, read_json, rms_db, to_flac, write_json
+from tabscribe.project.ir import (
+    Detected,
+    InstrumentGuess,
+    RawGrid,
+    RawNote,
+    RawTrack,
+    ScoreIR,
+    Source,
+    Syllable,
+)
+from tabscribe.project.store import Project, StageRecord
+
+Emit = Callable[[dict], None]
+
+
+class Cancelled(Exception):
+    pass
+
+
+@dataclass
+class Ctx:
+    project: Project
+    emit: Emit
+
+    def progress(self, stage: str, p: float, msg: str = "") -> None:
+        self.emit({"type": "progress", "stage": stage, "status": "running",
+                   "progress": float(min(max(p, 0.0), 1.0)), "message": msg})
+
+
+def _key(*parts) -> str:
+    return hashlib.sha256(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()
+
+
+@dataclass
+class Stage:
+    name: str
+    label: str
+    version: int
+    deps: list[str]
+    run: Callable[[Ctx, dict], dict]  # (ctx, dep_outputs) -> outputs (json-able)
+    params: Callable[[Project], dict] = lambda p: {}
+
+
+# ---------------------------------------------------------------------------------------
+# stage implementations
+# ---------------------------------------------------------------------------------------
+
+def st_ingest(ctx: Ctx, _deps: dict) -> dict:
+    from tabscribe.audio.ingest import copy_file, download_youtube
+
+    p = ctx.project
+    src = p.meta.source
+    srcdir = p.path("source")
+    if src.kind == "youtube":
+        ing = download_youtube(src.url or "", srcdir,
+                               lambda f, m: ctx.progress("ingest", 0.8 * f, m))
+    else:
+        ing = copy_file(Path(src.path or ""), srcdir)
+    ctx.progress("ingest", 0.85, "converting to FLAC")
+    to_flac(ing.path, p.mix)
+    dur = duration_sec(p.mix)
+    with p.lock():
+        p.reload()
+        if p.meta.title in ("", "Untitled", "YouTube audio") or p.meta.title.startswith("http"):
+            p.meta.title = ing.title
+        p.meta.artist = p.meta.artist or ing.artist
+        p.meta.durationSec = dur
+        p.save()
+    return {"mix": "source/mix.flac", "title": ing.title, "artist": ing.artist,
+            "sourceId": ing.source_id, "duration": dur}
+
+
+def st_tuning(ctx: Ctx, deps: dict) -> dict:
+    from tabscribe.audio.tuning_offset import THRESHOLD_CENTS, estimate_cents, rate_for, retune
+
+    p = ctx.project
+    cents = estimate_cents(p.mix)
+    rate = 1.0
+    work = "source/mix.flac"
+    if abs(cents) > THRESHOLD_CENTS:
+        rate = rate_for(cents)
+        ctx.progress("tuning", 0.5, f"retuning {cents:+.0f} cents")
+        retune(p.mix, p.path("source", "mix_tuned.flac"), rate)
+        work = "source/mix_tuned.flac"
+    return {"cents": cents, "rate": rate, "work": work}
+
+
+def st_separate(ctx: Ctx, deps: dict) -> dict:
+    from tabscribe.audio.tuning_offset import unretune
+    from tabscribe.separation.audio_sep import separate, separator_id
+
+    p = ctx.project
+    preset = p.meta.preset
+    sid = separator_id(preset)
+    out = p.stems_dir(sid)
+    work = p.path(deps["tuning"]["work"])
+    stems = separate(work, out, preset, lambda f, m: ctx.progress("separate", 0.9 * f, m))
+    rate = deps["tuning"]["rate"]
+    play: dict[str, str] = {}
+    for name, path in stems.items():
+        if rate != 1.0:  # stems for playback go back onto the original timeline
+            dst = out / "play" / f"{name}.flac"
+            unretune(path, dst, rate)
+            play[name] = str(dst.relative_to(p.root)).replace("\\", "/")
+        else:
+            play[name] = str(path.relative_to(p.root)).replace("\\", "/")
+    mix_db = rms_db(read_audio(p.mix, mono=True)[0])
+    energy = {n: rms_db(read_audio(path, mono=True)[0]) for n, path in stems.items()}
+    return {"sepId": sid,
+            "stems": {n: str(path.relative_to(p.root)).replace("\\", "/")
+                      for n, path in stems.items()},
+            "play": play, "energyDb": energy, "mixDb": mix_db}
+
+
+def st_beats(ctx: Ctx, deps: dict) -> dict:
+    from tabscribe.analysis.beats import track_beats
+
+    p = ctx.project
+    grid = track_beats(p.path(deps["tuning"]["work"]))
+    grid = _retime_grid(grid, deps["tuning"]["rate"])
+    write_json(p.path("analysis", "beats.json"), grid.model_dump(mode="json"))
+    return {"file": "analysis/beats.json", "bpm": grid.bpmEstimate}
+
+
+def _activity(ctx: Ctx, deps: dict, stem: str):
+    from tabscribe.analysis.tagging import stem_activity
+
+    sep = deps["separate"]
+    return stem_activity(ctx.project.path(sep["stems"][stem]), sep["mixDb"])
+
+
+def st_guitar(ctx: Ctx, deps: dict) -> dict:
+    from tabscribe.audio.stereo import annotate_pan
+    from tabscribe.transcription.basic_pitch_t import GUITAR, transcribe
+
+    p = ctx.project
+    stem = p.path(deps["separate"]["stems"]["guitar"])
+    act = _activity(ctx, deps, "guitar")
+    notes: list[RawNote] = []
+    width = 0.0
+    if act.significant:
+        notes = transcribe(stem, GUITAR, "g")
+        ctx.progress("guitar", 0.7, "measuring stereo position")
+        width = annotate_pan(stem, notes)
+    notes = _retime(notes, deps["tuning"]["rate"])
+    return _save_notes(p, "guitar", notes, extra={"width": width,
+                                                  "significant": act.significant})
+
+
+def st_bass(ctx: Ctx, deps: dict) -> dict:
+    from tabscribe.transcription.basic_pitch_t import BASS, transcribe
+    from tabscribe.transcription.postprocess import clean_bass
+
+    p = ctx.project
+    act = _activity(ctx, deps, "bass")
+    notes = clean_bass(transcribe(p.path(deps["separate"]["stems"]["bass"]), BASS, "b")) \
+        if act.significant else []
+    return _save_notes(p, "bass", _retime(notes, deps["tuning"]["rate"]),
+                       extra={"significant": act.significant})
+
+
+def st_drums(ctx: Ctx, deps: dict) -> dict:
+    from tabscribe.transcription.drums_adtof import transcribe_drums
+
+    p = ctx.project
+    act = _activity(ctx, deps, "drums")
+    notes = transcribe_drums(p.path(deps["separate"]["stems"]["drums"])) \
+        if act.significant else []
+    return _save_notes(p, "drums", _retime(notes, deps["tuning"]["rate"]),
+                       extra={"significant": act.significant})
+
+
+def st_keys(ctx: Ctx, deps: dict) -> dict:
+    from tabscribe.analysis.tagging import tag_stem
+    from tabscribe.transcription.piano_t import transcribe_keys
+
+    p = ctx.project
+    act = _activity(ctx, deps, "piano")
+    if not act.significant:
+        return _save_notes(p, "keys", [], extra={"significant": False})
+    stem = p.path(deps["separate"]["stems"]["piano"])
+    guess = tag_stem(stem, families={"keys", "synth", "mallets"})
+    ctx.progress("keys", 0.3, f"identified {guess.label}")
+    notes = transcribe_keys(stem)
+    return _save_notes(p, "keys", _retime(notes, deps["tuning"]["rate"]),
+                       extra={"significant": True, "instrument": guess.model_dump()})
+
+
+def st_other(ctx: Ctx, deps: dict) -> dict:
+    from tabscribe.analysis.tagging import tag_stem
+    from tabscribe.transcription.basic_pitch_t import MELODIC, transcribe
+
+    p = ctx.project
+    act = _activity(ctx, deps, "other")
+    if not act.significant:
+        return _save_notes(p, "other", [], extra={"significant": False})
+    stem = p.path(deps["separate"]["stems"]["other"])
+    guess = tag_stem(stem)
+    ctx.progress("other", 0.4, f"identified {guess.label}")
+    notes = transcribe(stem, MELODIC, "o")
+    return _save_notes(p, "other", _retime(notes, deps["tuning"]["rate"]),
+                       extra={"significant": True, "instrument": guess.model_dump()})
+
+
+def st_vocals(ctx: Ctx, deps: dict) -> dict:
+    from tabscribe.transcription.lyrics import align, transcribe_words
+    from tabscribe.transcription.vocal_pitch import segment_notes, track_f0
+
+    p = ctx.project
+    act = _activity(ctx, deps, "vocals")
+    if not act.significant:
+        return _save_notes(p, "vocals", [], extra={"significant": False})
+    stem = p.path(deps["separate"]["stems"]["vocals"])
+    ctx.progress("vocals", 0.1, "transcribing lyrics")
+    words, lang = transcribe_words(stem)
+    ctx.progress("vocals", 0.6, "tracking melody")
+    f0 = track_f0(stem)
+    notes = segment_notes(f0, boundaries=[w.start for w in words])
+    syllables = align(words, notes, lang)
+    rate = deps["tuning"]["rate"]
+    notes = _retime(notes, rate)
+    syllables = [s.model_copy(update={"start": s.start * rate, "end": s.end * rate})
+                 for s in syllables]
+    write_json(p.path("raw", "lyrics.json"),
+               {"language": lang, "words": [w.__dict__ for w in words],
+                "syllables": [s.model_dump() for s in syllables]})
+    return _save_notes(p, "vocals", notes, extra={"significant": True, "language": lang,
+                                                  "lyrics": "raw/lyrics.json"})
+
+
+def st_ir(ctx: Ctx, deps: dict) -> dict:
+    p = ctx.project
+    ing = deps["ingest"]
+    grid = RawGrid.model_validate(read_json(p.path(deps["beats"]["file"])))
+    tracks: list[RawTrack] = []
+    sep = deps["separate"]
+
+    def add(role, stem, name, label, prog, transcriber, conf=1.0, alts=None, lyrics=None):
+        d = deps[name]
+        if not d.get("significant") or not d.get("count"):
+            return
+        notes = [RawNote.model_validate(n) for n in read_json(p.path(d["file"]))]
+        inst = InstrumentGuess(label=label, gmProgram=prog, confidence=conf,
+                               alternatives=alts or [])
+        tracks.append(RawTrack(id=name, role=role, stem=stem, transcriber=transcriber,
+                               instrument=inst, notes=notes, lyrics=lyrics or [],
+                               stemEnergyDb=sep["energyDb"].get(stem, 0.0)))
+
+    add("vocals", "vocals", "vocals", "Voice", 53, "torchcrepe+whisper",
+        lyrics=[Syllable.model_validate(s) for s in
+                read_json(p.path("raw", "lyrics.json"))["syllables"]]
+        if deps["vocals"].get("lyrics") else None)
+    add("guitar", "guitar", "guitar", "Electric Guitar", 29, "basic-pitch")
+    for name, role in (("keys", "keys"), ("other", "other")):
+        inst = deps[name].get("instrument") or {}
+        label = inst.get("label", name.title())
+        stem = "piano" if name == "keys" else "other"
+        if name == "other" and label in ("Guitar", "Electric Guitar", "Acoustic Guitar",
+                                         "Steel Guitar"):
+            role = "guitar"  # a second guitar part hiding in "other"
+        add(role, stem, name, label, inst.get("gmProgram", 0),
+            "piano-transcription" if name == "keys" else "basic-pitch",
+            inst.get("confidence", 0.5), inst.get("alternatives"))
+    add("bass", "bass", "bass", "Bass", 33, "basic-pitch")
+    add("drums", "drums", "drums", "Drums", 0, "adtof")
+
+    ir = ScoreIR(
+        source=Source(kind=p.meta.source.kind, uri=p.meta.source.url or p.meta.source.path or "",
+                      title=p.meta.title, artist=p.meta.artist, durationSec=ing["duration"],
+                      sha256=str(ing["sourceId"]),
+                      tuningOffsetCents=deps["tuning"]["cents"]),
+        grid=grid, tracks=tracks, detected=Detected())
+    p.save_ir(ir)
+    return {"file": "ir.json", "tracks": [t.id for t in tracks]}
+
+
+# ---------------------------------------------------------------------------------------
+# helpers
+# ---------------------------------------------------------------------------------------
+
+def _retime(notes: list[RawNote], rate: float) -> list[RawNote]:
+    if rate == 1.0:
+        return notes
+    out = []
+    for n in notes:
+        out.append(n.model_copy(update={
+            "onset": n.onset * rate, "offset": n.offset * rate,
+            "bends": [b.model_copy(update={"t": b.t * rate}) for b in n.bends]}))
+    return out
+
+
+def _retime_grid(grid: RawGrid, rate: float) -> RawGrid:
+    if rate == 1.0:
+        return grid
+    return grid.model_copy(update={
+        "beats": [b.model_copy(update={"t": b.t * rate}) for b in grid.beats],
+        "bpmEstimate": grid.bpmEstimate / rate})
+
+
+def _save_notes(p: Project, name: str, notes: list[RawNote], extra: dict | None = None) -> dict:
+    f = p.path("raw", f"{name}.json")
+    write_json(f, [n.model_dump(mode="json") for n in notes])
+    return {"file": f"raw/{name}.json", "count": len(notes), **(extra or {})}
+
+
+# ---------------------------------------------------------------------------------------
+# registry and runner
+# ---------------------------------------------------------------------------------------
+
+STAGES: list[Stage] = [
+    Stage("ingest", "Get audio", 1, [], st_ingest,
+          lambda p: {"src": p.meta.source.model_dump()}),
+    Stage("tuning", "Check tuning", 1, ["ingest"], st_tuning),
+    Stage("separate", "Separate instruments", 1, ["tuning"], st_separate,
+          lambda p: {"preset": p.meta.preset}),
+    Stage("beats", "Find beats", 3, ["tuning"], st_beats),
+    Stage("drums", "Transcribe drums", 1, ["separate"], st_drums),
+    Stage("bass", "Transcribe bass", 1, ["separate"], st_bass),
+    Stage("guitar", "Transcribe guitar", 2, ["separate"], st_guitar),
+    Stage("keys", "Transcribe keys", 1, ["separate"], st_keys),
+    Stage("other", "Identify other instruments", 1, ["separate"], st_other),
+    Stage("vocals", "Transcribe vocals & lyrics", 1, ["separate"], st_vocals),
+    Stage("ir", "Assemble score", 1,
+          ["ingest", "tuning", "separate", "beats", "drums", "bass", "guitar", "keys",
+           "other", "vocals"], st_ir),
+]
+STAGE_BY_NAME = {s.name: s for s in STAGES}
+
+
+def stage_plan() -> list[dict]:
+    return [{"stage": s.name, "label": s.label} for s in STAGES] + [
+        {"stage": "arrange", "label": "Write tabs"}]
+
+
+def run_pipeline(project: Project, emit: Emit, from_stage: str | None = None,
+                 should_cancel: Callable[[], bool] = lambda: False) -> None:
+    ctx = Ctx(project, emit)
+    keys: dict[str, str] = {}
+    outputs: dict[str, dict] = {}
+    force = False
+    for st in STAGES:
+        if st.name == from_stage:
+            force = True
+        if should_cancel():
+            raise Cancelled()
+        key = _key(st.name, st.version, st.params(project), [keys[d] for d in st.deps])
+        keys[st.name] = key
+        rec = project.meta.cache.get(st.name)
+        if not force and rec and rec.key == key and _outputs_exist(project, rec.outputs):
+            outputs[st.name] = rec.outputs
+            emit({"type": "progress", "stage": st.name, "status": "cached", "progress": 1.0,
+                  "message": ""})
+            continue
+        emit({"type": "progress", "stage": st.name, "status": "running", "progress": 0.0,
+              "message": ""})
+        t0 = time.time()
+        try:
+            out = st.run(ctx, {d: outputs[d] for d in _all_deps(st)})
+        except Cancelled:
+            raise
+        except Exception as e:
+            emit({"type": "progress", "stage": st.name, "status": "failed", "progress": 0.0,
+                  "message": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()})
+            raise
+        outputs[st.name] = out
+        with project.lock():
+            project.reload()
+            project.meta.cache[st.name] = StageRecord(key=key, outputs=out,
+                                                      finishedAt=time.time(),
+                                                      seconds=time.time() - t0)
+            project.save()
+        emit({"type": "progress", "stage": st.name, "status": "done", "progress": 1.0,
+              "message": f"{time.time() - t0:.1f}s"})
+
+    emit({"type": "progress", "stage": "arrange", "status": "running", "progress": 0.0,
+          "message": ""})
+    from tabscribe.jobs.arrange_io import rebuild
+
+    rebuild(project)
+    emit({"type": "progress", "stage": "arrange", "status": "done", "progress": 1.0,
+          "message": ""})
+
+
+def _all_deps(st: Stage) -> set[str]:
+    out: set[str] = set()
+    todo = list(st.deps)
+    while todo:
+        d = todo.pop()
+        if d not in out:
+            out.add(d)
+            todo.extend(STAGE_BY_NAME[d].deps)
+    return out
+
+
+_FILE_EXTS = (".json", ".flac", ".wav", ".gp5", ".mid")
+
+
+def _outputs_exist(project: Project, outputs: dict) -> bool:
+    """Every file an output record points to must still exist."""
+    def files(v):
+        if isinstance(v, str) and v.endswith(_FILE_EXTS) and not v.startswith("http"):
+            yield v
+        elif isinstance(v, dict):
+            for x in v.values():
+                yield from files(x)
+
+    return all(project.path(f).exists() for f in files(outputs))
+
+
+__all__ = ["STAGES", "Cancelled", "run_pipeline", "stage_plan"]
