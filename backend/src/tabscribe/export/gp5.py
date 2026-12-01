@@ -14,13 +14,25 @@ GP5_VERSION = (5, 1, 0)
 
 
 def _channels():
-    """Yield (port, channel) pairs for melodic tracks, skipping the percussion channel."""
+    """Yield (port, channel, effectChannel) for melodic tracks, like Guitar Pro does:
+    channel pairs 0/1, 2/3, ... skipping the percussion pair (8/9 -> 9 is drums)."""
     port = 1
     while True:
-        for ch in range(16):
-            if ch != PERCUSSION_CHANNEL:
-                yield port, ch
+        for ch in range(0, 16, 2):
+            if PERCUSSION_CHANNEL in (ch, ch + 1):
+                continue
+            yield port, ch, ch + 1
         port += 1
+
+
+_SLIDES = {
+    "shift": gp.SlideType.shiftSlideTo,
+    "legato": gp.SlideType.legatoSlideTo,
+    "outDown": gp.SlideType.outDownwards,
+    "outUp": gp.SlideType.outUpwards,
+    "inBelow": gp.SlideType.intoFromBelow,
+    "inAbove": gp.SlideType.intoFromAbove,
+}
 
 
 def _key_signature(sharps: int, minor: bool) -> gp.KeySignature:
@@ -43,9 +55,10 @@ def _note_effect(nn: NNote) -> gp.NoteEffect:
         hammer=t.hammerOrPull,
         ghostNote=t.ghost,
         accentuatedNote=t.accent,
+        staccato=t.staccato,
+        vibrato=t.vibrato,
+        slides=[_SLIDES[k] for k in t.slides],
     )
-    if t.slideOut:
-        eff.slides = [gp.SlideType.outDownwards]
     if t.bend and t.bend.semitones > 0:
         # PyGuitarPro bend values are in quarter-tones (2 per semitone); positions 0..12.
         peak = max(1, round(t.bend.semitones * 2))
@@ -75,7 +88,8 @@ def _write_beat(voice: gp.Voice, nb: NBeat, tempo_change: int | None) -> None:
                 value=nn.fret,
                 velocity=nn.velocity,
                 string=nn.string,
-                type=gp.NoteType.tie if nn.tieIn else gp.NoteType.normal,
+                type=(gp.NoteType.tie if nn.tieIn
+                      else gp.NoteType.dead if nn.dead else gp.NoteType.normal),
             )
             note.effect = _note_effect(nn)
             beat.notes.append(note)
@@ -106,6 +120,7 @@ def build_song(score: NotatedScore) -> gp.Song:
                 start=mh.startTick + gp.Duration.quarterTime,  # GP ticks start at 960
                 timeSignature=gp.TimeSignature(numerator=num, denominator=gp.Duration(value=den)),
                 keySignature=song.key,
+                marker=gp.Marker(title=mh.marker) if mh.marker else None,
             )
         )
 
@@ -156,10 +171,10 @@ def _aligned(nt: NTrack, score: NotatedScore) -> list[NMeasure]:
 def _build_track(song: gp.Song, number: int, nt: NTrack, chan) -> gp.Track:
     is_perc = nt.kind == "percussion"
     if is_perc:
-        port, ch = 1, PERCUSSION_CHANNEL
+        port, ch, fx = 1, PERCUSSION_CHANNEL, PERCUSSION_CHANNEL
         strings = [gp.GuitarString(n, 0) for n in range(1, 7)]
     else:
-        port, ch = next(chan)
+        port, ch, fx = next(chan)
         # GP string 1 is the highest-pitched string; NTrack.tuning is low..high.
         strings = [gp.GuitarString(i + 1, v) for i, v in enumerate(reversed(nt.tuning))]
     track = gp.Track(
@@ -170,7 +185,7 @@ def _build_track(song: gp.Song, number: int, nt: NTrack, chan) -> gp.Track:
         offset=0 if is_perc else nt.capo,
         strings=strings,
         port=port,
-        channel=gp.MidiChannel(channel=ch, effectChannel=ch, instrument=nt.gmProgram),
+        channel=gp.MidiChannel(channel=ch, effectChannel=fx, instrument=nt.gmProgram),
         settings=gp.TrackSettings(tablature=nt.showTab, notation=nt.showStd),
     )
     track.measures = []

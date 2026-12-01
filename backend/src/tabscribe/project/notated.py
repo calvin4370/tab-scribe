@@ -38,14 +38,19 @@ class Bend(BaseModel):
     release: bool = False
 
 
+SlideKind = Literal["shift", "legato", "outDown", "outUp", "inBelow", "inAbove"]
+
+
 class Techniques(BaseModel):
     palmMute: bool = False
     letRing: bool = False
     hammerOrPull: bool = False
-    slideOut: bool = False
+    slides: list[SlideKind] = Field(default_factory=list)
     bend: Bend | None = None
+    vibrato: bool = False
     ghost: bool = False
     accent: bool = False
+    staccato: bool = False
 
 
 class NNote(BaseModel):
@@ -54,6 +59,7 @@ class NNote(BaseModel):
     pitch: int  # sounding MIDI pitch
     velocity: int = 96
     tieIn: bool = False  # continues (tied from) the previous beat's note
+    dead: bool = False  # muted "x" note (fret is still recorded)
     techniques: Techniques = Field(default_factory=Techniques)
 
 
@@ -97,6 +103,7 @@ class MeasureHeader(BaseModel):
     startSec: float
     timeSig: tuple[int, int]
     tempoBpm: int
+    marker: str | None = None  # section name, e.g. "Chorus 1"
 
 
 class NotatedScore(BaseModel):

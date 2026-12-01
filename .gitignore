@@ -30,3 +30,6 @@ eval/results/
 
 # local outputs
 out/
+
+# third-party reference tabs (copyrighted; keep local)
+samples/
