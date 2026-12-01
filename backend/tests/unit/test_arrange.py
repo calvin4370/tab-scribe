@@ -52,7 +52,9 @@ def test_arrange_end_to_end(tmp_path):
     song = gp.parse(str(write_gp5(res.score, tmp_path / "a.gp5")))
     for track in song.tracks:
         for m in track.measures:
-            assert sum(b.duration.time for b in m.voices[0].beats) == m.header.length
+            for v in m.voices:
+                if v.beats:
+                    assert sum(b.duration.time for b in v.beats) == m.header.length
     assert song.lyrics.lines[0].lyrics.startswith("Hel-lo there friend")
     first = [n.value for n in song.tracks[1].measures[0].voices[0].beats[0].notes]
     assert first == [0]  # low E open

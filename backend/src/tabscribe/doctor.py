@@ -85,28 +85,35 @@ def _weights():
         if missing else (OK, "piano, PANNs")
 
 
-def _smoke():
+def make_smoke_wav(path: Path, seconds: int = 12) -> Path:
+    """A short riff over a click track: enough for every pipeline stage to do real work."""
     import numpy as np
     import soundfile as sf
 
-    from tabscribe.jobs.stages import run_pipeline
-    from tabscribe.project.store import ProjectStore, SourceSpec
-
     sr = 44100
-    t = np.arange(12 * sr) / sr
+    t = np.arange(seconds * sr) / sr
     beat = 0.5
     y = np.zeros_like(t)
-    for i, midi in enumerate([40, 43, 45, 47] * 6):  # a simple riff with a click track
+    for i, midi in enumerate([40, 43, 45, 47] * (seconds // 2)):
         s = int(i * beat * sr)
-        e = s + int(0.45 * sr)
+        e = min(len(y), s + int(0.45 * sr))
+        if s >= len(y):
+            break
         f = 440 * 2 ** ((midi - 69) / 12)
         seg = t[: e - s]
         y[s:e] += 0.3 * np.sign(np.sin(2 * np.pi * f * seg)) * np.exp(-seg * 3)
         y[s:s + 800] += 0.5 * np.random.default_rng(i).standard_normal(800) * np.exp(
             -np.arange(800) / 150)
+    sf.write(str(path), np.stack([y, y], axis=1).astype(np.float32), sr)
+    return path
+
+
+def _smoke():
+    from tabscribe.jobs.stages import run_pipeline
+    from tabscribe.project.store import ProjectStore, SourceSpec
+
     with tempfile.TemporaryDirectory() as d:
-        wav = Path(d) / "smoke.wav"
-        sf.write(wav, np.stack([y, y], axis=1).astype(np.float32), sr)
+        wav = make_smoke_wav(Path(d) / "smoke.wav")
         store = ProjectStore(Path(d) / "projects")
         p = store.create(SourceSpec(kind="file", path=str(wav)), "smoke", "fast")
         t0 = time.time()
@@ -138,4 +145,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--make-wav":
+        print(make_smoke_wav(Path(sys.argv[2])))
+        sys.exit(0)
     sys.exit(main())

@@ -138,6 +138,9 @@ def build_song(score: NotatedScore, lyrics_mode: LyricsMode = "gp") -> gp.Song:
     chan = _channels()
     for idx, nt in enumerate(score.tracks):
         track = _build_track(song, idx + 1, nt, chan)
+        # alphaTab (and some GP readers) break when voice 2 exists in one bar and is empty
+        # in the next: a track that uses voice 2 gets it in every bar (rests where silent)
+        uses_v2 = any(len(m.voices) > 1 and m.voices[1].beats for m in nt.measures)
         for mh, header, nm in zip(score.measures, song.measureHeaders, _aligned(nt, score),
                                   strict=True):
             measure = gp.Measure(track, header)
@@ -146,7 +149,7 @@ def build_song(score: NotatedScore, lyrics_mode: LyricsMode = "gp") -> gp.Song:
                 voice = gp.Voice(measure)
                 nv = nm.voices[vi] if vi < len(nm.voices) else None
                 beats = list(nv.beats) if nv else []
-                if vi == 0 and not beats:
+                if not beats and (vi == 0 or uses_v2):
                     beats = fill_rests(nm.startTick, _measure_ticks(nm), time_sig=nm.timeSig)
                 for bi, nb in enumerate(beats):
                     tc = tempo_at.get(mh.number) if (idx == 0 and vi == 0 and bi == 0) else None

@@ -1,12 +1,29 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } from 'electron'
 import { writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join, normalize, resolve, sep } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { Backend } from './backend'
 
 // The app runs from the repository: app/ lives next to backend/.
 const repoRoot = resolve(app.getAppPath(), '..')
 let backend: Backend
 let win: BrowserWindow | null = null
+
+// The built UI is served from app:// rather than file://: Chromium refuses module web
+// workers on file:// pages, and alphaTab renders and synthesizes in workers.
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }
+])
+
+function serveRenderer(): void {
+  const root = resolve(__dirname, '../renderer')
+  protocol.handle('app', (req) => {
+    const rel = decodeURIComponent(new URL(req.url).pathname).replace(/^\/+/, '') || 'index.html'
+    const file = normalize(join(root, rel))
+    if (file !== root && !file.startsWith(root + sep)) return new Response('forbidden', { status: 403 })
+    return net.fetch(pathToFileURL(file).toString())
+  })
+}
 
 function createWindow(): void {
   win = new BrowserWindow({
@@ -20,7 +37,8 @@ function createWindow(): void {
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
-      sandbox: true
+      sandbox: true,
+      autoplayPolicy: 'no-user-gesture-required'
     }
   })
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -30,7 +48,7 @@ function createWindow(): void {
   if (process.env.ELECTRON_RENDERER_URL) {
     win.loadURL(process.env.ELECTRON_RENDERER_URL)
   } else {
-    win.loadFile(join(__dirname, '../renderer/index.html'))
+    win.loadURL('app://tabscribe/index.html')
   }
 }
 
@@ -45,6 +63,7 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   app.whenReady().then(() => {
+    serveRenderer()
     backend = new Backend(repoRoot, app.getPath('userData'))
     backend.on('status', (info) => win?.webContents.send('backend:status', info))
 

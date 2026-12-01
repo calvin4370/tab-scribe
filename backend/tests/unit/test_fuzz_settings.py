@@ -56,4 +56,34 @@ def test_random_edits_always_produce_valid_files(seed, tmp_path):
     song = gp.parse(str(write_gp5(res.score, tmp_path / "f.gp5")), encoding="utf-8")
     for track in song.tracks:
         for m in track.measures:
-            assert sum(b.duration.time for b in m.voices[0].beats) == m.header.length
+            for v in m.voices:
+                if v.beats:
+                    assert sum(b.duration.time for b in v.beats) == m.header.length
+
+
+@pytest.mark.parametrize("seed", range(15))
+def test_random_drum_and_keys_rhythms_fill_every_bar(seed, tmp_path):
+    """Random onsets (straight, triplet, off-grid) in two-voice tracks."""
+    from tabscribe.project.ir import InstrumentGuess, RawNote, RawTrack
+
+    rng = np.random.default_rng(100 + seed)
+    ir = make_ir()
+    t, drums, keys = 0.0, [], []
+    while t < 15.5:
+        cls = rng.choice(["kick", "snare", "hihat", "cymbal", "tom"])
+        drums.append(RawNote(id=f"d{len(drums)}", onset=t, offset=t + 0.1, pitch=0,
+                             drumClass=str(cls)))
+        keys.append(RawNote(id=f"k{len(keys)}", onset=t, offset=t + rng.uniform(0.05, 2.0),
+                            pitch=int(rng.integers(40, 84))))
+        t += float(rng.choice([1 / 6, 1 / 4, 1 / 3, 1 / 2, 2 / 3, 0.37]))
+    ir.tracks = [x if x.id != "drums" else x.model_copy(update={"notes": drums})
+                 for x in ir.tracks]
+    ir.tracks.append(RawTrack(id="keys", role="keys", stem="piano", transcriber="t",
+                              instrument=InstrumentGuess(label="Piano"), notes=keys))
+    res = arrange(ir, Settings())
+    song = gp.parse(str(write_gp5(res.score, tmp_path / "f.gp5")), encoding="utf-8")
+    for track in song.tracks:
+        for m in track.measures:
+            for v in m.voices:
+                if v.beats:
+                    assert sum(b.duration.time for b in v.beats) == m.header.length

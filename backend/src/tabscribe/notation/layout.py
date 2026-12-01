@@ -65,6 +65,17 @@ def layout(grid: Grid, headers: list[MeasureHeader], events: list[LEvent],
             if bi in tuplet_beats:
                 trip.append((m_start + b * span.beat_ticks, m_start + (b + 1) * span.beat_ticks))
 
+        def writable(t: int) -> int:
+            """Snap a boundary to a tick that standard durations can reach: triplet 16ths
+            inside triplet beats, 32nds elsewhere."""
+            if t <= m_start or t >= m_end:
+                return t
+            for w0, w1 in trip:
+                if w0 <= t <= w1:
+                    unit = (w1 - w0) // 6
+                    return w0 + round((t - w0) / unit) * unit
+            return m_start + round((t - m_start) / 120) * 120
+
         # collect segments: (start, end, event|None, is_continuation)
         while ei < len(events) and events[ei].end_tick <= m_start:
             ei += 1
@@ -73,7 +84,7 @@ def layout(grid: Grid, headers: list[MeasureHeader], events: list[LEvent],
         j = ei
         while j < len(events) and events[j].tick < m_end:
             ev = events[j]
-            s, e = max(ev.tick, m_start), min(ev.end_tick, m_end)
+            s, e = writable(max(ev.tick, m_start)), writable(min(ev.end_tick, m_end))
             if s < cur:  # overlapping (shouldn't happen after quantize); trim
                 s = cur
             if e > s:
@@ -116,6 +127,12 @@ def layout(grid: Grid, headers: list[MeasureHeader], events: list[LEvent],
                     beats.append(NBeat(startTick=pos, duration=d, notes=notes,
                                        lyric=ev.lyric if not tied else None))
                 pos += d.ticks()
+        # safety net: a bar must add up exactly (readers reject it otherwise)
+        total = sum(b.duration.ticks() for b in beats)
+        if total < m_len:
+            from tabscribe.notation.durations import fill_rests
+
+            beats.extend(fill_rests(m_start, m_len, from_pos=total, time_sig=mh.timeSig))
         measures.append(NMeasure(number=mh.number, startTick=m_start, timeSig=mh.timeSig,
                                  tempoBpm=mh.tempoBpm, startSec=mh.startSec,
                                  voices=[NVoice(beats=beats)]))

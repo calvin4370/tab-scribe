@@ -109,3 +109,50 @@ def test_gp7_export_opens_in_musescore(compat_file_alphatab, tmp_path):
     first_chord = gtr_staff.split("</Chord>")[0]
     pitches = sorted(int(p) for p in re.findall(r"<pitch>(\d+)</pitch>", first_chord))
     assert pitches == [45, 49, 52, 57, 61, 69]  # capo 2 survives the conversion
+
+
+@pytest.mark.skipif(not ALPHATAB_PKG.exists() or not shutil.which("node"),
+                    reason="alphaTab not installed in app/node_modules")
+def test_alphatab_imports_two_voice_drums_with_silent_bars(tmp_path):
+    """Regression: alphaTab crashed when voice 2 had notes in one bar and none in the next."""
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).parents[1] / "unit"))
+    from test_arrange import make_ir
+
+    from tabscribe.notation.build import arrange
+    from tabscribe.project.ir import RawNote
+    from tabscribe.project.settings import Settings
+
+    ir = make_ir()
+    drums = [RawNote(id=f"h{i}", onset=i * 0.25, offset=i * 0.25 + .1, pitch=0, drumClass="hihat")
+             for i in range(64)]
+    drums += [RawNote(id=f"k{i}", onset=i * 2.0, offset=i * 2.0 + .1, pitch=0, drumClass="kick")
+              for i in range(0, 8, 2)]  # kicks only in every other bar
+    ir.tracks = [t if t.id != "drums" else t.model_copy(update={"notes": drums})
+                 for t in ir.tracks]
+    f = write_gp5(arrange(ir, Settings()).score, tmp_path / "d.gp5", lyrics_mode="alphatab")
+    env = {**os.environ, "ALPHATAB_RESOLVE_FROM": str(REPO / "app" / "package.json")}
+    out = subprocess.run(["node", str(Path(__file__).with_name("alphatab_inspect.mjs")), str(f)],
+                         capture_output=True, text=True, env=env)
+    assert out.returncode == 0 and "failed" not in out.stdout + out.stderr, out.stderr[-500:]
+    drums_t = next(t for t in json.loads(out.stdout)["tracks"] if t["percussion"])
+    assert drums_t["notes"] > 60
+
+
+@pytest.mark.skipif(not ALPHATAB_PKG.exists() or not shutil.which("node"),
+                    reason="alphaTab not installed in app/node_modules")
+def test_alphatab_decodes_japanese_names_and_lyrics(tmp_path):
+    score = compat_score()
+    score.tracks[0].name = "ボーカル"
+    for m in score.tracks[0].measures:
+        for b in m.voices[0].beats:
+            if b.lyric:
+                b.lyric = "空-" if b.lyric.endswith("-") else "歌"
+    f = write_gp5(score, tmp_path / "jp.gp5", lyrics_mode="alphatab")
+    env = {**os.environ, "ALPHATAB_RESOLVE_FROM": str(REPO / "app" / "package.json")}
+    out = subprocess.run(["node", str(Path(__file__).with_name("alphatab_inspect.mjs")), str(f)],
+                         capture_output=True, text=True, encoding="utf-8", env=env, check=True)
+    t = json.loads(out.stdout)["tracks"][0]
+    assert t["name"] == "ボーカル"
+    assert set(w.rstrip("-") for w in t["lyrics"]) == {"空", "歌"}

@@ -6,7 +6,9 @@ const require = createRequire(process.env.ALPHATAB_RESOLVE_FROM ?? import.meta.u
 const alphaTab = require('@coderline/alphatab');
 
 const bytes = new Uint8Array(readFileSync(process.argv[2]));
-const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes, new alphaTab.Settings());
+const settings = new alphaTab.Settings();
+settings.importer.gp3To5encoding = 'utf-8';
+const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes, settings);
 const tracks = score.tracks.map((t) => {
   const st = t.staves[0];
   const s = { name: t.name, percussion: st.isPercussion, capo: st.capo, tuning: st.tuning,

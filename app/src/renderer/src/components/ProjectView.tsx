@@ -175,8 +175,10 @@ function Workspace({
 
   // alphaTab's state events are unreliable before the synth is fully initialised: poll
   useEffect(() => {
-    if (mode !== 'synth') return
-    const t = setInterval(() => setPlaying(!!score.current?.synthPlaying()), 250)
+    const t = setInterval(() => {
+      setSynthReady(!!score.current?.synthReady())
+      if (mode === 'synth') setPlaying(!!score.current?.synthPlaying())
+    }, 250)
     return () => clearInterval(t)
   }, [mode])
 

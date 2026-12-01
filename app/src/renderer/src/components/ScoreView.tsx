@@ -10,6 +10,7 @@ export interface ScoreHandle {
   synthStop(): void
   synthTick(): number
   synthPlaying(): boolean
+  synthReady(): boolean
   setSynthVolume(v: number): void
   setTrackMute(index: number, mute: boolean): void
 }
@@ -42,7 +43,8 @@ const ScoreView = forwardRef<ScoreHandle, Props>(function ScoreView(props, ref) 
     const base = new URL('.', window.location.href).href
     const api = new alphaTab.AlphaTabApi(host.current!, {
       core: { fontDirectory: base + 'font/', logLevel: 'warning' },
-      importer: { encoding: 'utf-8' },
+      // our GP5 files store text as UTF-8 (GP3-5 files default to a Windows code page)
+      importer: { encoding: 'utf-8', gp3To5encoding: 'utf-8' },
       display: { layoutMode: 'page', scale: props.zoom, staveProfile: 'default' },
       player: {
         playerMode: 'EnabledSynthesizer',
@@ -130,6 +132,9 @@ const ScoreView = forwardRef<ScoreHandle, Props>(function ScoreView(props, ref) 
     },
     synthPlaying() {
       return at.current?.playerState === alphaTab.synth.PlayerState.Playing
+    },
+    synthReady() {
+      return !!at.current?.isReadyForPlayback
     },
     setSynthVolume(v: number) {
       if (at.current) at.current.masterVolume = v
