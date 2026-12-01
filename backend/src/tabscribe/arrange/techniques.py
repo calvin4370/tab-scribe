@@ -33,3 +33,28 @@ def note_techniques(note: RawNote, role: str, event: Event, grid: Grid) -> Techn
         if ring > 0.25:
             t.letRing = True
     return t
+
+
+def connect_notes(events) -> None:
+    """Slides and hammer-ons / pull-offs between consecutive single notes on one string.
+
+    - slide: the first note's pitch curve glides most of the way to the next note
+    - hammer-on / pull-off: small interval, no gap, and a clearly weaker re-attack
+    Marked on the first note of the pair (Guitar Pro convention).
+    """
+    for a, b in zip(events, events[1:], strict=False):
+        if len(a.notes) != 1 or len(b.notes) != 1 or a.end_tick != b.tick:
+            continue
+        na, nb = a.notes[0], b.notes[0]
+        if na.string != nb.string or na.fret == nb.fret or nb.fret == 0 and na.fret == 0:
+            continue
+        ra, rb = (a.extra.get("raw") or [None])[0], (b.extra.get("raw") or [None])[0]
+        if ra is None or rb is None or rb.onset - ra.offset > 0.04:
+            continue
+        interval = nb.pitch - na.pitch
+        glide = ra.bends[-1].semitones if ra.bends else 0.0
+        if 1 <= abs(interval) <= 7 and glide * interval > 0 and abs(glide) >= 0.6 * abs(interval):
+            na.techniques.slides = ["shift"]
+            na.techniques.bend = None  # the glide is the slide, not a bend
+        elif abs(interval) <= 4 and rb.velocity < 0.75 * ra.velocity:
+            na.techniques.hammerOrPull = True

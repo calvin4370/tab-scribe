@@ -14,13 +14,13 @@ from tabscribe.arrange.drums_map import map_drums
 from tabscribe.arrange.fretting import W_BASS, assign_frets
 from tabscribe.arrange.guitar_roles import split_roles
 from tabscribe.arrange.keys_strings import VIRTUAL_TUNING, assign_strings
-from tabscribe.arrange.techniques import note_techniques
+from tabscribe.arrange.techniques import connect_notes, note_techniques
 from tabscribe.arrange.tuning_detect import BASS_TUNINGS, GUITAR_TUNINGS, detect_tuning
 from tabscribe.notation.grid import Grid, build_grid, measure_headers
 from tabscribe.notation.layout import LEvent, layout
 from tabscribe.notation.quantize import Quantized, quantize_cached
 from tabscribe.project.ir import Detected, RawTrack, ScoreIR
-from tabscribe.project.notated import TICKS_PER_QUARTER, NNote, NotatedScore, NTrack
+from tabscribe.project.notated import TICKS_PER_QUARTER, NNote, NotatedScore, NTrack, NVoice
 from tabscribe.project.settings import Settings, TrackSettings
 
 ROLE_ORDER = ["vocals", "lead_guitar", "rhythm_guitar", "guitar", "keys", "other", "bass",
@@ -33,6 +33,8 @@ DEFAULT_PROGRAMS = {"vocals": 53, "lead_guitar": 29, "rhythm_guitar": 30, "guita
 FRETTED = {"guitar", "lead_guitar", "rhythm_guitar", "bass"}
 PITCHED = {"vocals", "keys", "other"}
 MONOPHONIC = {"bass", "vocals"}
+FEET = {35, 36, 44}  # kick drums and pedal hi-hat
+KEYS_SPLIT = 60  # middle C: right hand above, left hand below
 
 
 @dataclass
@@ -156,12 +158,19 @@ def arrange(ir: ScoreIR, settings: Settings) -> ArrangeResult:
         if role != "drums" and settings.transpose:
             notes = [n.model_copy(update={"pitch": n.pitch + settings.transpose}) for n in notes]
 
+        events2: list[LEvent] | None = None  # second voice (drum kick / keys left hand)
         if role == "drums":
             mapped = map_drums(notes, beat_period)
             q = quantize_cached(grid, mapped, polyphonic=True, max_subdivision=settings.maxSubdivision,
                          max_len_ticks=TICKS_PER_QUARTER)
-            events = [LEvent(e.tick, e.end_tick, _drum_notes(e.pitches), extra={"no_tie": True})
-                      for e in q.events]
+            # standard drum notation: hands (cymbals, snare, toms) up, feet (kick) down
+            hands = [LEvent(e.tick, e.end_tick, _drum_notes([p for p in e.pitches
+                                                             if p not in FEET]),
+                            extra={"no_tie": True}) for e in q.events]
+            feet = [LEvent(e.tick, e.end_tick, _drum_notes([p for p in e.pitches if p in FEET]),
+                           extra={"no_tie": True}) for e in q.events]
+            events = _extend_to_next([e for e in hands if e.notes], TICKS_PER_QUARTER)
+            events2 = _extend_to_next([e for e in feet if e.notes], TICKS_PER_QUARTER)
             nt = NTrack(id=t.id, name=info.name, kind="percussion", gmProgram=0,
                         tuning=[0] * 6, showTab=False, showStd=True)
         elif role in FRETTED:
@@ -204,7 +213,10 @@ def arrange(ir: ScoreIR, settings: Settings) -> ArrangeResult:
                                     velocity=qn.note.velocity,
                                     techniques=note_techniques(qn.note, role, e, grid)))
                 if nn:
-                    events.append(LEvent(e.tick, e.end_tick, nn))
+                    events.append(LEvent(e.tick, e.end_tick, nn,
+                                         extra={"raw": [qn.note for qn in e.notes]}))
+            if role in ("guitar", "lead_guitar", "bass"):
+                connect_notes(events)
             detected.tuning[t.id] = tuning
             detected.capo[t.id] = capo
             detected.tuningConfidence[t.id] = info.tuningConfidence or 0.0
@@ -216,12 +228,27 @@ def arrange(ir: ScoreIR, settings: Settings) -> ArrangeResult:
                          max_subdivision=settings.maxSubdivision, prior=prior, swing=swing)
             events = []
             dropped = 0
+            split = role == "keys"  # piano: right hand (voice 1) / left hand (voice 2)
+            lower: list[LEvent] = []
             for e in q.events:
-                placed, drop = assign_strings(e.pitches)
-                dropped += len(drop)
-                nn = [NNote(string=s, fret=f, pitch=p) for s, f, p in placed]
-                if nn:
-                    events.append(LEvent(e.tick, e.end_tick, nn))
+                groups = [[p for p in e.pitches if p >= KEYS_SPLIT],
+                          [p for p in e.pitches if p < KEYS_SPLIT]] if split else [e.pitches]
+                for gi, pitches in enumerate(groups):
+                    if not pitches:
+                        continue
+                    placed, drop = assign_strings(pitches)
+                    dropped += len(drop)
+                    nn = [NNote(string=s, fret=f, pitch=p) for s, f, p in placed]
+                    if not nn:
+                        continue
+                    end = e.end_tick
+                    if split:  # let each hand sustain until its own next note
+                        raw_off = max(qn.note.offset for qn in e.notes if qn.note.pitch in pitches)
+                        end = max(end, _round_up(int(grid.tick_at(raw_off)), 240))
+                    (events if gi == 0 else lower).append(LEvent(e.tick, end, nn))
+            if split:
+                events = _clip_to_next(events)
+                events2 = _clip_to_next(lower) if lower else None
             if dropped:
                 info.warnings.append(f"{dropped} notes outside the notation range were dropped")
             if role == "vocals" and t.lyrics:
@@ -238,8 +265,15 @@ def arrange(ir: ScoreIR, settings: Settings) -> ArrangeResult:
         nt.showStd = ts.showStd
         tuplets = {b for b, s in q.beat_subdiv.items() if s in (3, 6)}
         nt.measures = layout(grid, headers, events, tuplets)
+        if events2:
+            second = layout(grid, headers, events2, tuplets)
+            for m, m2 in zip(nt.measures, second, strict=True):
+                v2 = m2.voices[0]
+                # a voice-2 bar of pure rests adds clutter: leave it empty
+                m.voices = [m.voices[0], v2 if any(not b.isRest for b in v2.beats) else NVoice()]
         nt.warnings = info.warnings
-        info.noteCount = sum(len(e.notes) for e in events)
+        info.noteCount = sum(len(e.notes) for e in events) + sum(
+            len(e.notes) for e in (events2 or []))
         n_tracks.append(nt)
         infos.append(info)
 
@@ -253,6 +287,26 @@ def arrange(ir: ScoreIR, settings: Settings) -> ArrangeResult:
         lyricsTrackId=lyrics_track_id,
     )
     return ArrangeResult(score=score, detected=detected, tracks=infos, grid=grid)
+
+
+def _extend_to_next(events: list[LEvent], cap: int) -> list[LEvent]:
+    """Each event lasts until the next event of the same voice (capped)."""
+    for a, b in zip(events, events[1:], strict=False):
+        a.end_tick = max(a.tick + 1, min(b.tick, a.tick + cap))
+    if events:
+        events[-1].end_tick = events[-1].tick + min(cap, max(1, events[-1].end_tick -
+                                                             events[-1].tick))
+    return events
+
+
+def _clip_to_next(events: list[LEvent]) -> list[LEvent]:
+    for a, b in zip(events, events[1:], strict=False):
+        a.end_tick = max(a.tick + 1, min(a.end_tick, b.tick))
+    return events
+
+
+def _round_up(tick: int, unit: int) -> int:
+    return -(-tick // unit) * unit
 
 
 def _drum_notes(pitches: list[int]) -> list[NNote]:
