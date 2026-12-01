@@ -31,3 +31,14 @@ It round-trips through `gp_import.read_gp` and `gp5.write_gp5` with every beat a
 
 - **Songsterr import.** It needs a logged-in browser upload, so it is still a manual check.
 - **Lyric melisma.** GP5 assigns one syllable per non-rest beat, so a syllable held over several notes needs a strategy. This is deferred to Phase 2, as the plan says.
+
+## Updates (December 2026)
+
+| Feature | alphaTab 1.9 | MuseScore 4 | Notes |
+|---|---|---|---|
+| Two drum voices (hands up, kick down) | ✅ | ✅ | A track that uses voice 2 writes it in **every** bar, as rests where silent. alphaTab crashes on import when voice 2 is present in one bar and empty in the next. |
+| Lyrics on held (melisma) and tied notes | ✅ | ✅ | GP5 lyrics are a stream of chunks, one per sung beat, and the readers disagree on ties. **gp mode** (exported `.gp5`) skips tied beats and marks melisma with an extra space; MuseScore stores it as an empty lyric. **alphatab mode** (preview and `.gp` conversion) counts tied beats. Both modes write syllables as `Hel-lo`: a space after the hyphen breaks MuseScore. |
+| Japanese and other non-Latin text | ✅ | ✅ | GP5 text is written as UTF-8. alphaTab needs `importer.gp3To5encoding = "utf-8"`; its GP3–5 default is a Windows code page. |
+| `.gp` (GP7/8) export | ✅ | ✅ | Converted from gp5 by alphaTab's `Gp7Exporter`. MuseScore reads back tracks, tunings, capo, tempo and lyrics. |
+
+All of these are covered by `backend/tests/compat/test_readers.py`, which runs MuseScore and alphaTab when they are installed.

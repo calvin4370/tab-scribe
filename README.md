@@ -83,12 +83,18 @@ ingest → tuning check → separate → beats ┐
 ## Development
 
 ```powershell
-cd backend; .venv\Scripts\python.exe -m pytest              # unit, API and compatibility tests
-cd app;     npm run dev                                       # hot-reloading app
-backend\.venv\Scripts\python.exe -m tabscribe.devtools.compare out.gp5 reference.gp5   # score a transcription against a reference tab
+powershell -ExecutionPolicy Bypass -File scripts\setup.ps1 -Dev   # adds FluidSynth + soundfont for accuracy tests
+cd backend
+.venv\Scripts\python.exe -m pytest                     # unit, API, fuzz and reader-compatibility tests (~15 s)
+.venv\Scripts\python.exe -m pytest -m slow             # synthetic-song accuracy gates + robustness (~3 min, GPU)
+.venv\Scripts\python.exe -m tabscribe.devtools.golden  # accuracy report on synthetic songs
+.venv\Scripts\python.exe -m tabscribe.devtools.compare out.gp5 reference.gp5   # score against a reference tab
+cd ..pp
+npm run dev                                             # hot-reloading app
+npm run build; npm run test:e2e                         # drives the real desktop app end to end
 ```
 
-The compatibility tests open the generated files in MuseScore 4 and alphaTab, when those are installed.
+Accuracy and robustness results are in [docs/evaluation.md](docs/evaluation.md), and reader compatibility in [docs/compat.md](docs/compat.md).
 
 ## Notes
 

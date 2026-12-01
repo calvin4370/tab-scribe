@@ -1,11 +1,13 @@
 # Tab Scribe one-time setup (safe to re-run).
-#   powershell -ExecutionPolicy Bypass -File scripts\setup.ps1 [-Cpu] [-SkipSmoke]
+#   powershell -ExecutionPolicy Bypass -File scripts\setup.ps1 [-Cpu] [-SkipSmoke] [-Dev]
+#   -Dev also installs FluidSynth + the GeneralUser GS soundfont for the accuracy tests
 # Installs: local ffmpeg (.tools\ffmpeg), Python venv with CUDA PyTorch and the ML stack
 # (backend\.venv, from backend\requirements.lock), model weights (models\), and the
 # Electron app (app\node_modules + build). Roughly 8-10 GB of downloads on first run.
 param(
     [switch]$Cpu,
-    [switch]$SkipSmoke
+    [switch]$SkipSmoke,
+    [switch]$Dev
 )
 $ErrorActionPreference = 'Stop'
 $Root = Resolve-Path (Join-Path $PSScriptRoot '..')
@@ -43,6 +45,26 @@ if (Test-Path $ffmpeg) {
     $dir = Get-ChildItem $tmp -Directory | Select-Object -First 1
     Move-Item $dir.FullName (Join-Path $Root '.tools\ffmpeg')
     Remove-Item $zip, $tmp -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+if ($Dev) {
+    Step 'Test tools (FluidSynth, GeneralUser GS soundfont)'
+    $fs = Join-Path $Root '.toolsluidsynthinluidsynth.exe'
+    if (-not (Test-Path $fs)) {
+        $zip = Join-Path $env:TEMP 'tabscribe-fluidsynth.zip'
+        Invoke-WebRequest 'https://github.com/FluidSynth/fluidsynth/releases/download/v2.6.3/fluidsynth-v2.6.3-win10-x64-cpp11.zip' -OutFile $zip
+        $tmp = Join-Path $env:TEMP 'tabscribe-fluidsynth'
+        if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
+        Expand-Archive $zip -DestinationPath $tmp
+        $dir = Get-ChildItem $tmp -Directory | Select-Object -First 1
+        Move-Item $dir.FullName (Join-Path $Root '.toolsluidsynth')
+        Remove-Item $zip, $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    $sf = Join-Path $Root '.tools\soundfonts\GeneralUser-GS.sf2'
+    if (-not (Test-Path $sf)) {
+        New-Item -ItemType Directory -Force (Split-Path $sf) | Out-Null
+        Invoke-WebRequest 'https://raw.githubusercontent.com/mrbumpy409/GeneralUser-GS/main/GeneralUser-GS.sf2' -OutFile $sf
+    }
 }
 
 Step 'Python environment'
