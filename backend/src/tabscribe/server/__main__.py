@@ -58,7 +58,7 @@ def main() -> None:
         threading.Thread(target=_watch_parent, args=(args.parent_pid,), daemon=True).start()
 
     app = create_app()
-    config = uvicorn.Config(app, log_level="warning", ws="websockets")
+    config = uvicorn.Config(app, log_level="warning", ws="websockets-sansio")
     server = uvicorn.Server(config)
 
     def announce() -> None:

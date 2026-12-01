@@ -6,6 +6,7 @@ import asyncio
 import os
 import secrets
 import shutil
+import threading
 from pathlib import Path
 from typing import Literal
 
@@ -241,7 +242,7 @@ def create_app(store: ProjectStore | None = None, jobs: JobManager | None = None
     @app.post("/shutdown", dependencies=[Depends(auth)])
     def shutdown() -> JSONResponse:
         app.state.jobs.shutdown()
-        asyncio.get_event_loop().call_later(0.2, os._exit, 0)
+        threading.Timer(0.2, os._exit, args=(0,)).start()
         return JSONResponse({"ok": True})
 
     return app
