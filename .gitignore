@@ -40,3 +40,5 @@ app/src/renderer/public/soundfont/
 
 # golden eval outputs (baseline is tracked)
 backend/eval/results/
+
+# GuitarSet and other downloaded datasets/tools

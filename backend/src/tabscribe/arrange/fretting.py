@@ -15,13 +15,13 @@ TOP_K = 24
 MAX_NOTES_PER_EVENT = 6
 
 # Cost weights (tuned against reference tabs; see devtools/compare.py)
-W = {
-    "span": 1.0,          # per fret of stretch inside a shape
-    "height": 0.02,       # per fret of average position (pulls towards the nut)
+W = {  # tuned on GuitarSet (360 recordings, 6 players): 72% same string as the player
+    "span": 2.0,          # per fret of stretch inside a shape
+    "height": 0.05,       # per fret of average position (pulls towards the nut)
     "open_chord": 0.5,    # bonus per open string in a chord
     "open_single": 0.0,   # bonus for an open string in a single-note line
-    "move": 3.0,          # per fret of hand movement between events (scaled by time gap)
-    "string_jump": 0.3,   # per string of average string movement
+    "move": 10.0,         # per fret of hand-position shift (scaled down across rests)
+    "string_jump": 2.0,   # per string of average string movement
 }
 # Bass lines sit low on the neck and use open strings freely.
 W_BASS = {**W, "height": 0.15, "open_single": 0.5, "move": 2.0}
@@ -104,7 +104,27 @@ def _candidates(pitches: list[int], tuning: list[int], capo: int, prefs: FretPre
 
     rec(0, set(), [])
     results.sort(key=lambda f: f.cost)
-    return results[:TOP_K]
+    return _with_hand_positions(results[:TOP_K])
+
+
+HAND_SPAN = 3  # index finger at fret h covers frets h..h+3 without moving
+
+
+def _with_hand_positions(cands: list[Fingering]) -> list[Fingering]:
+    """A fingering can be played from any hand position whose 4-fret window covers its
+    fretted notes; expand each candidate into those positions so the Viterbi only pays for
+    real shifts (playing frets 5 then 8 in one box costs nothing)."""
+    out: list[Fingering] = []
+    for c in cands:
+        fretted = [f for _, f, _ in c.notes if f > 0]
+        if not fretted:
+            out.append(c)
+            continue
+        lo, hi = min(fretted), max(fretted)
+        positions = range(max(1, hi - HAND_SPAN), lo + 1) if hi - lo <= HAND_SPAN else [lo]
+        for h in positions:
+            out.append(Fingering(notes=c.notes, cost=c.cost, hand=float(h)))
+    return out
 
 
 def _is_barre(acc: list[tuple[int, int, int]]) -> bool:
@@ -185,10 +205,13 @@ def assign_frets(events: list[tuple[float, list[int]]], tuning: list[int], capo:
         return FretResult([], 0.0, warnings)
     times = [t for t, _ in events]
 
+    key_ids: dict[tuple, int] = {}
+
     def arrays(cands: list[Fingering]):
         hands = np.array([np.nan if c.hand is None else c.hand for c in cands])
         strings = np.array([c.mean_string if c.notes else np.nan for c in cands])
-        keys = [tuple(c.notes) for c in cands]
+        keys = np.array([key_ids.setdefault(tuple(c.notes), len(key_ids)) if c.notes else -1
+                         for c in cands])
         return hands, strings, keys
 
     cost = np.array([c.cost for c in cand_lists[0]])
@@ -198,26 +221,19 @@ def assign_frets(events: list[tuple[float, list[int]]], tuning: list[int], capo:
         g = 1.0 / (1.0 + max(0.0, times[i] - times[i - 1]) / 0.4)
         cur = cand_lists[i]
         cur_hand, cur_strings, cur_keys = arrays(cur)
-        new_cost = np.empty(len(cur))
-        new_back = np.empty(len(cur), dtype=int)
-        new_carry = np.empty(len(cur))
-        for j, c in enumerate(cur):
-            trans = np.zeros(len(cost))
-            if not np.isnan(cur_hand[j]):
-                d = np.abs(cur_hand[j] - carried_hand)
-                trans += np.where(np.isnan(d), 0.0, w["move"] * d * g)
-            if not np.isnan(cur_strings[j]):
-                d = np.abs(cur_strings[j] - prev_strings)
-                trans += np.where(np.isnan(d), 0.0, w["string_jump"] * d)
-            if c.notes:
-                trans -= 0.5 * np.array([k == cur_keys[j] for k in prev_keys], dtype=float)
-            tot = cost + trans
-            k = int(np.argmin(tot))
-            new_cost[j] = tot[k] + c.cost
-            new_back[j] = k
-            new_carry[j] = cur_hand[j] if not np.isnan(cur_hand[j]) else carried_hand[k]
-        cost, carried_hand, prev_strings, prev_keys = new_cost, new_carry, cur_strings, cur_keys
-        back.append(new_back)
+        local = np.array([c.cost for c in cur])
+        # transition matrix [current candidate, previous candidate]
+        dh = np.abs(cur_hand[:, None] - carried_hand[None, :])
+        trans = np.where(np.isnan(dh), 0.0, w["move"] * dh * g)
+        ds = np.abs(cur_strings[:, None] - prev_strings[None, :])
+        trans += np.where(np.isnan(ds), 0.0, w["string_jump"] * ds)
+        trans -= 0.5 * ((cur_keys[:, None] == prev_keys[None, :]) & (cur_keys[:, None] >= 0))
+        tot = cost[None, :] + trans
+        k = np.argmin(tot, axis=1)
+        cost = tot[np.arange(len(cur)), k] + local
+        carried_hand = np.where(np.isnan(cur_hand), carried_hand[k], cur_hand)
+        prev_strings, prev_keys = cur_strings, cur_keys
+        back.append(k)
 
     j = int(np.argmin(cost))
     total = float(cost[j])
