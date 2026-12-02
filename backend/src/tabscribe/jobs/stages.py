@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import time
 import traceback
 from collections.abc import Callable
@@ -29,6 +30,8 @@ from tabscribe.project.ir import (
     Syllable,
 )
 from tabscribe.project.store import Project, StageRecord
+
+log = logging.getLogger(__name__)
 
 Emit = Callable[[dict], None]
 
@@ -241,6 +244,7 @@ def st_other(ctx: Ctx, deps: dict) -> dict:
 
 
 def st_vocals(ctx: Ctx, deps: dict) -> dict:
+    from tabscribe.transcription import ymt3
     from tabscribe.transcription.lyrics import align, transcribe_words
     from tabscribe.transcription.vocal_pitch import segment_notes, track_f0
 
@@ -252,8 +256,15 @@ def st_vocals(ctx: Ctx, deps: dict) -> dict:
     ctx.progress("vocals", 0.1, "transcribing lyrics")
     words, lang = transcribe_words(stem)
     ctx.progress("vocals", 0.6, "tracking melody")
-    f0 = track_f0(stem)
-    notes = segment_notes(f0, boundaries=[w.start for w in words])
+    notes, how = None, "torchcrepe"
+    if ymt3.available():
+        try:
+            notes, how = ymt3.transcribe_vocals(stem), "yourmt3"
+        except Exception as e:  # optional tool: fall back to pitch tracking
+            log.warning("%s", e)
+    if not notes:
+        how = "torchcrepe"
+        notes = segment_notes(track_f0(stem), boundaries=[w.start for w in words])
     syllables = align(words, notes, lang)
     rate = deps["tuning"]["rate"]
     notes = _retime(notes, rate)
@@ -263,7 +274,14 @@ def st_vocals(ctx: Ctx, deps: dict) -> dict:
                {"language": lang, "words": [w.__dict__ for w in words],
                 "syllables": [s.model_dump() for s in syllables]})
     return _save_notes(p, "vocals", notes, extra={"significant": True, "language": lang,
+                                                  "method": how,
                                                   "lyrics": "raw/lyrics.json"})
+
+
+def _vocals_params(_p: Project) -> dict:
+    from tabscribe.transcription import ymt3
+
+    return {"ymt3": ymt3.available()}
 
 
 def st_ir(ctx: Ctx, deps: dict) -> dict:
@@ -284,7 +302,8 @@ def st_ir(ctx: Ctx, deps: dict) -> dict:
                                instrument=inst, notes=notes, lyrics=lyrics or [],
                                stemEnergyDb=sep["energyDb"].get(stem, 0.0)))
 
-    add("vocals", "vocals", "vocals", "Voice", 53, "torchcrepe+whisper",
+    add("vocals", "vocals", "vocals", "Voice", 53,
+        f"{deps['vocals'].get('method', 'torchcrepe')}+whisper",
         lyrics=[Syllable.model_validate(s) for s in
                 read_json(p.path("raw", "lyrics.json"))["syllables"]]
         if deps["vocals"].get("lyrics") else None)
@@ -368,7 +387,8 @@ STAGES: list[Stage] = [
     Stage("guitar", "Transcribe guitar", 5, ["separate"], st_guitar),
     Stage("keys", "Transcribe keys", 4, ["separate"], st_keys),
     Stage("other", "Identify other instruments", 4, ["separate"], st_other),
-    Stage("vocals", "Transcribe vocals & lyrics", 1, ["separate"], st_vocals),
+    Stage("vocals", "Transcribe vocals & lyrics", 2, ["separate"], st_vocals,
+          params=_vocals_params),
     Stage("ir", "Assemble score", 5,
           ["ingest", "tuning", "separate", "beats", "drums", "bass", "guitar", "keys",
            "other", "vocals"], st_ir),

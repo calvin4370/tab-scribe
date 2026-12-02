@@ -9,7 +9,7 @@ A desktop app that turns a song, from a YouTube link or an audio file, into a mu
    - guitar and bass: Basic Pitch
    - drums: ADTOF
    - keys: a high-resolution piano model
-   - vocal melody: CREPE
+   - vocal melody: YourMT3+ if installed (`scriptssetup-yourmt3.ps1`), otherwise CREPE
    - lyrics: Whisper
    - beats and downbeats: Beat This!
 5. **Writes the tabs**:
@@ -66,7 +66,7 @@ backend\.venv\Scripts\python.exe -m tabscribe.doctor --smoke     # environment c
 app/       Electron + React UI (alphaTab renders and plays the tabs)
 backend/   Python package `tabscribe`: FastAPI server, pipeline, models, notation, GP writer
 docs/      PLAN.md (design), compat.md (Songsterr/MuseScore/alphaTab compatibility)
-scripts/   setup.ps1, start.ps1
+scripts/   setup.ps1, setup-yourmt3.ps1 (optional), start.ps1
 ```
 
 ### Pipeline
