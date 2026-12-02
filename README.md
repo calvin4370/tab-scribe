@@ -9,7 +9,7 @@ A desktop app that turns a song, from a YouTube link or an audio file, into a mu
    - guitar and bass: Basic Pitch
    - drums: ADTOF
    - keys: a high-resolution piano model
-   - vocal melody: YourMT3+ if installed (`scriptssetup-yourmt3.ps1`), otherwise CREPE
+   - vocal melody: YourMT3+ if installed (`scripts\setup-yourmt3.ps1`), otherwise CREPE
    - lyrics: Whisper
    - beats and downbeats: Beat This!
 5. **Writes the tabs**:
