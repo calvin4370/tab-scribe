@@ -20,6 +20,15 @@ export interface FretPrefs {
 
 export interface RoleOverride { fromMeasure: number; toMeasure: number; role: Role }
 
+/** One hand-made change to a guitar or bass tab. */
+export interface NoteEdit {
+  op: 'remove' | 'put'
+  time: number // seconds in the song
+  pitch: number // MIDI, before transposing
+  string?: number | null // 1 = highest; null = let the app choose
+  length?: number // quarter notes
+}
+
 export interface TrackSettings {
   name?: string | null
   role?: Role | null
@@ -45,6 +54,7 @@ export interface Settings {
   tempoMode: 'auto' | 'constant' | 'follow'
   maxSubdivision: 4 | 8
   tracks: Record<string, TrackSettings>
+  noteEdits?: Record<string, NoteEdit[]>
 }
 
 export interface TrackInfo {

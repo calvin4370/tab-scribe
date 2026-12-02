@@ -31,6 +31,16 @@ class RoleOverride(BaseModel):
     role: Role
 
 
+class NoteEdit(BaseModel):
+    """One hand-made change to a guitar or bass tab. See notation/note_edits.py."""
+
+    op: Literal["remove", "put"]
+    time: float = Field(ge=0, le=36000, allow_inf_nan=False)  # seconds in the song
+    pitch: int = Field(ge=0, le=127)  # MIDI, before transposing
+    string: int | None = Field(None, ge=1, le=7)  # 1 = highest; None = choose
+    length: float = Field(0.5, ge=0.0625, le=16)  # quarter notes, for a put that starts a beat
+
+
 class TrackSettings(BaseModel):
     name: str | None = None
     role: Role | None = None
@@ -65,6 +75,7 @@ class Settings(BaseModel):
     tempoMode: Literal["auto", "constant", "follow"] = "auto"
     maxSubdivision: Literal[4, 8] = 4
     tracks: dict[str, TrackSettings] = Field(default_factory=dict)
+    noteEdits: dict[str, list[NoteEdit]] = Field(default_factory=dict)  # by arranged track id
 
     def track(self, track_id: str) -> TrackSettings:
         return self.tracks.get(track_id) or TrackSettings()

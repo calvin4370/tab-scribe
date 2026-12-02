@@ -24,6 +24,7 @@ from tabscribe.arrange.tuning_detect import (
 )
 from tabscribe.notation.grid import Grid, build_grid, measure_headers
 from tabscribe.notation.layout import LEvent, layout
+from tabscribe.notation.note_edits import apply_edits
 from tabscribe.notation.quantize import Quantized, quantize_cached
 from tabscribe.project.ir import Detected, RawTrack, ScoreIR
 from tabscribe.project.notated import TICKS_PER_QUARTER, NNote, NotatedScore, NTrack, NVoice
@@ -283,6 +284,11 @@ def arrange(ir: ScoreIR, settings: Settings) -> ArrangeResult:
                 if nn:
                     events.append(LEvent(e.tick, e.end_tick, nn,
                                          extra={"raw": [qn.note for qn in e.notes]}))
+            if edits := settings.noteEdits.get(t.id):
+                events, failed = apply_edits(events, edits, grid, tuning, capo,
+                                             settings.transpose)
+                if failed:
+                    info.warnings.append(f"{failed} of your note edits no longer fit this tab")
             if role in ("guitar", "lead_guitar", "bass"):
                 connect_notes(events)
             detected.tuning[t.id] = tuning
