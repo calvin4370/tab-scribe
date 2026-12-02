@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Api, ProjectSummary, Settings } from '../lib/api'
 import { AudioEngine } from '../lib/audioEngine'
 import { TimeMap } from '../lib/timeMap'
+import { Picked } from '../lib/noteEdits'
 import { STEM_LABELS, fmtTime, keyName } from '../lib/presets'
 import Processing from './Processing'
 import ScoreView, { ScoreHandle } from './ScoreView'
@@ -9,6 +10,7 @@ import TrackPanel from './TrackPanel'
 import EditPanel from './EditPanel'
 import ExportDialog from './ExportDialog'
 import Mixer from './Mixer'
+import NoteEditor from './NoteEditor'
 
 type Mode = 'stems' | 'synth'
 
@@ -319,6 +321,10 @@ function Workspace({
   const [zoom, setZoom] = useState(0.9)
   const [synthReady, setSynthReady] = useState(false)
   const lastMeasure = useRef(0)
+  const [editing, setEditing] = useState(false)
+  const [picked, setPicked] = useState<Picked | null>(null)
+  const [listening, setListening] = useState(false)
+  const beforeListen = useRef<{ solo: Record<string, boolean>; muted: Record<string, boolean>; loop: AudioEngine['loop'] } | null>(null)
 
   const timeMap = useMemo(
     () => (arranged.grid ? new TimeMap(arranged.grid.times, arranged.grid.ticks) : TimeMap.empty()),
@@ -388,8 +394,45 @@ function Workspace({
     [mode, timeMap]
   )
 
+  /** Stop repeating a bar and put the mix back as it was. */
+  const stopListening = () => {
+    const eng = engine.current
+    const old = beforeListen.current
+    if (!eng || !old) return
+    eng.pause()
+    setPlaying(false)
+    eng.loop = old.loop
+    for (const s of eng.stems) eng.setStem(s.name, { solo: old.solo[s.name] ?? false, muted: old.muted[s.name] ?? false })
+    beforeListen.current = null
+    setListening(false)
+  }
+  /** Repeat the selected bar of the recording, with only this instrument. */
+  const listen = () => {
+    if (listening) return stopListening()
+    const eng = engine.current
+    const track = picked && arranged.tracks[picked.trackIndex]
+    if (!eng || !track || !picked || stemsLoaded === 0) return
+    switchMode('stems')
+    const i = measureAt(arranged, picked.tick) - 1
+    const from = Math.max(0, timeMap.timeAt(arranged.measures[i].startTick))
+    const next = arranged.measures[i + 1]
+    const to = next ? timeMap.timeAt(next.startTick) : duration
+    beforeListen.current = {
+      solo: Object.fromEntries(eng.stems.map((s) => [s.name, s.solo])),
+      muted: Object.fromEntries(eng.stems.map((s) => [s.name, s.muted])),
+      loop: eng.loop
+    }
+    if (eng.stems.some((s) => s.name === track.stem))
+      for (const s of eng.stems) eng.setStem(s.name, { solo: s.name === track.stem, muted: false })
+    eng.loop = { from, to }
+    eng.play(from)
+    setPlaying(true)
+    setListening(true)
+  }
+
   const switchMode = (m: Mode) => {
     if (m === mode) return
+    stopListening()
     engine.current?.pause()
     score.current?.synthStop()
     setPlaying(false)
@@ -408,8 +451,10 @@ function Workspace({
           setRedo([])
         }
         setProject(p)
+        return true
       } catch (e) {
         setEditError((e as Error).message)
+        return false
       } finally {
         setBusy(false)
       }
@@ -496,7 +541,10 @@ function Workspace({
           <button
             className={view === 'mixer' ? 'on' : ''}
             onClick={() => {
+              stopListening()
               switchMode('stems')
+              setEditing(false)
+              setPicked(null)
               setView('mixer')
             }}
           >
@@ -583,6 +631,19 @@ function Workspace({
             })}
           </div>
         )}
+        {view === 'tabs' && (
+          <button
+            className={`btn small ${editing ? 'primary' : ''}`}
+            title="Click notes in a guitar or bass tab to change them"
+            onClick={() => {
+              stopListening()
+              setEditing((x) => !x)
+              setPicked(null)
+            }}
+          >
+            {editing ? 'Done editing' : 'Edit notes'}
+          </button>
+        )}
         {view === 'tabs' && <div className="zoom">
           <button className="icon-btn" onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.1).toFixed(2)))}>
             −
@@ -657,6 +718,7 @@ function Workspace({
           }}
         />
         <div className="score-area">
+          <div className="score-box">
           <ScoreView
             ref={score}
             api={api}
@@ -670,7 +732,24 @@ function Workspace({
             onSynthPosition={(tick) => {
               if (mode === 'synth') setTime(Math.max(0, timeMap.timeAt(tick)))
             }}
+            editing={editing}
+            picked={picked}
+            onPick={setPicked}
           />
+          </div>
+          {editing && (
+            <NoteEditor
+              arranged={arranged}
+              settings={project.settings}
+              timeMap={timeMap}
+              picked={picked}
+              busy={busy}
+              listening={listening}
+              onPick={setPicked}
+              onChange={applySettings}
+              onListen={listen}
+            />
+          )}
         </div>
         <EditPanel
           settings={project.settings}

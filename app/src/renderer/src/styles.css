@@ -173,7 +173,10 @@ input[type=number] { width: 64px; }
 .role-keys { background: #34d399; }
 .role-other { background: #c084fc; }
 
-.score-area { min-width: 0; min-height: 0; position: relative; background: #f4f1ea; }
+.score-area { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #f4f1ea; }
+.score-box { flex: 1; min-height: 0; position: relative; }
+.score-wrap { position: relative; min-height: 100%; }
+.note-mark { position: absolute; border: 2px solid #d9480f; border-radius: 5px; background: rgba(245, 165, 36, .25); pointer-events: none; z-index: 3; }
 .score-scroller { position: absolute; inset: 0; overflow: auto; }
 .score-host { min-height: 100%; }
 .score-overlay { position: sticky; top: 0; z-index: 5; padding: 8px 16px; background: rgba(17, 19, 24, .85); color: var(--text); font-size: 12px; }
@@ -212,6 +215,14 @@ input[type=number] { width: 64px; }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: #2f3440; border-radius: 6px; border: 2px solid transparent; background-clip: content-box; }
+
+/* note editor */
+.note-editor { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; padding: 10px 14px; min-height: 48px; background: var(--panel); border-top: 1px solid var(--line); font-size: 12px; }
+.note-editor.busy { opacity: .7; }
+.ne-group { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.ne-title { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ne-note { color: var(--accent); font-variant-numeric: tabular-nums; }
+.note-editor input[type=number] { width: 54px; }
 
 /* mixer */
 .hidden { display: none !important; }
