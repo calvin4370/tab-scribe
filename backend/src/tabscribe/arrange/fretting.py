@@ -6,7 +6,12 @@ position (optional) and small hand movements between events (cheaper across rest
 
 from __future__ import annotations
 
+import json
+import math
 from dataclasses import dataclass, field
+from functools import cache
+from pathlib import Path
+
 import numpy as np
 
 from tabscribe.project.settings import FretPrefs
@@ -14,20 +19,23 @@ from tabscribe.project.settings import FretPrefs
 TOP_K = 24
 MAX_NOTES_PER_EVENT = 6
 
-# Cost weights (tuned against reference tabs; see devtools/compare.py)
-W = {  # tuned on GuitarSet (360 recordings, 6 players): 72% same string as the player
-    "span": 2.0,          # per fret of stretch inside a shape
+# Cost weights, chosen on 14 songs of real guitar tabs and checked on GuitarSet (72% -> 75%
+# same string as the player). See docs/evaluation.md.
+W = {
+    "span": 1.0,          # per fret of stretch inside a shape
     "height": 0.05,       # per fret of average position (pulls towards the nut)
-    "open_chord": 0.5,    # bonus per open string in a chord
+    "open_chord": -1.0,   # bonus per open string in a chord
     "open_single": 0.0,   # bonus for an open string in a single-note line
-    "move": 10.0,         # per fret of hand-position shift (scaled down across rests)
+    "move": 6.0,          # per fret of hand-position shift (scaled down across rests)
     "string_jump": 2.0,   # per string of average string movement
+    "shape": 2.0,         # for hand shapes players rarely use (hand_shapes.json)
 }
-# Bass players use open strings freely; checked against ten real bass tabs.
-W_BASS = {**W, "height": 0.08, "open_single": -1.0, "move": 4.0}
 # Guessing the tuning keeps its own weights: its other limits were set with these.
-W_BASS_TUNING = {**W, "height": 0.15, "open_single": 0.5, "move": 2.0}
-
+W_TUNING = {"span": 2.0, "height": 0.05, "open_chord": 0.5, "open_single": 0.0, "move": 10.0,
+            "string_jump": 2.0}
+# Bass players use open strings freely; checked against ten real bass tabs.
+W_BASS = {**W_TUNING, "height": 0.08, "open_single": -1.0, "move": 4.0}
+W_BASS_TUNING = {**W_TUNING, "height": 0.15, "open_single": 0.5, "move": 2.0}
 
 
 @dataclass
@@ -135,6 +143,23 @@ def _is_barre(acc: list[tuple[int, int, int]]) -> bool:
     return sum(1 for f in fretted if f == lowest) >= 2
 
 
+@cache
+def _hand_shapes() -> dict[str, dict[str, int]]:
+    """How often tabs play a set of intervals with each string pattern."""
+    return json.loads(Path(__file__).with_name("hand_shapes.json").read_text(encoding="utf-8"))
+
+
+@cache
+def _shape_cost(notes: tuple[tuple[int, int], ...]) -> float:
+    """notes: (pitch, string) from low to high. 0 for the usual shape, up to 4 for a rare one."""
+    p0, s0 = notes[0]
+    shapes = _hand_shapes().get(" ".join(str(p - p0) for p, _ in notes))
+    if not shapes:
+        return 1.0  # unknown chord: the same for every fingering
+    n = shapes.get(" ".join(str(s0 - s) for _, s in notes), 0)
+    return min(4.0, -math.log((n + 0.5) / (sum(shapes.values()) + 1)))
+
+
 def _score(acc: list[tuple[int, int, int]], n_str: int, prefs: FretPrefs,
            strum_hint: bool, w: dict) -> Fingering:
     fretted = [f for _, f, _ in acc if f > 0]
@@ -149,8 +174,10 @@ def _score(acc: list[tuple[int, int, int]], n_str: int, prefs: FretPrefs,
             cost += 0.8 * max(0.0, abs(hand - prefs.position) - 2)
     if prefs.preferOpen:
         cost -= (w["open_chord"] if len(acc) > 1 else w["open_single"]) * opens
-    else:
-        cost += 0.3 * opens
+    else:  # the user asked to avoid them: always dearer than the default
+        cost += (0.3 + max(0.0, -min(w["open_chord"], w["open_single"]))) * opens
+    if len(acc) > 1 and w.get("shape"):
+        cost += w["shape"] * _shape_cost(tuple(sorted((p, s) for s, _, p in acc)))
     if strum_hint and len(acc) >= 3:
         strings = sorted(s for s, _, _ in acc)
         gaps = (strings[-1] - strings[0] + 1) - len(strings)

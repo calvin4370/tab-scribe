@@ -29,6 +29,17 @@ Strings and frets, counted only on notes whose pitch and time match. "Old" uses 
 
 The whole guitar gain comes from The Whole Blue World (0.00 → 0.72, seven-string now detected); the other three did not change. Bass improved on all four. Place in the beat: guitar 0.78, bass 0.94.
 
+**Fingering update after this check.** Guitar fingering now uses common hand shapes counted from 14 songs' tabs (`hand_shapes.json`), fewer open strings in chords and cheaper hand moves. All 14 songs were used to choose this, so there is no fair real-song score for the final settings yet.
+
+| Same string as the tab or player | Before | After |
+|---|---|---|
+| 10 practice songs, app's own notes | 0.48 | 0.57 |
+| 10 practice songs, string and fret | 0.44 | 0.52 |
+| GuitarSet (360 recordings, not used to choose) | 0.72 | 0.75 |
+| GuitarSet chords / solos | 0.78 / 0.57 | 0.81 / 0.56 |
+
+Eight of the ten songs improved (three of them by 2 or 3 points); SALAD BOWL (0.62 to 0.59) and Ave Mujica (0.65 to 0.64) got slightly worse. Raven Sky improved on strings but not on frets (0.15 to 0.08), because its tuning is wrong. A nearby setting judged with each song left out (and also each band) gained 11 and 9 points on the tabs' own notes; the range of settings was narrowed after a first look at the same songs.
+
 Problems seen:
 - Two guitars: good on Distortion!! (97% and 90% on the right guitar) and Never forget (90% and 73%), but The Whole Blue World was not split. Imprisoned XII has too few rhythm-only notes to judge (24); half of its lead notes went to rhythm.
 - The Whole Blue World: one of the two guitars is tuned to 7-string Drop A; the app uses 7-string B for both. Imprisoned XII: the bass has five strings; the app says four.
