@@ -61,6 +61,10 @@ Matching notes by luck gives about 0.08 for guitar and 0.07 for bass. Low 7-stri
 
 Note added 3 December 2026: the Raven Sky tab is a custom band score with both guitars in E standard, not a copy of the recording. The app wrote 126 guitar notes below E2; the tab has 109 of them one octave higher, so they are probably right. Counting them as right would lift Raven Sky guitar from 0.53 to 0.59. Its guitar tuning (app: Drop C#) should not be counted as wrong. The numbers in this file are unchanged.
 
+**Musica and Raven Sky are custom scores, so neither is used any more** (no scoring, no learning; hand shapes were rebuilt without them). Without Raven Sky, the averages in this section become guitar 0.39 to 0.65 and bass 0.47 to 0.79. The fingering check, repeated on the other 12 songs with the final settings and each song's shapes learned from other songs: 0.57 to 0.69 same string as the tab, better on 11 songs and worse on none (0.69 also with the whole band left out). The settings were chosen using these songs.
+
+App's own notes on the 8 remaining practice songs, before the tuning and fret changes against now: guitar string and fret 0.44 to 0.59, bass 0.50 to 0.59.
+
 Problems seen:
 - Tempo is doubled on Crucifix X (207 instead of 103) and Symbol I (235 instead of 118). The tempo fixes added in section 0 caused both: the half-speed rule on Crucifix X, the flipping-speed rule on Symbol I. The notes are still right, but the bars are half as long as in the tabs. Fixed since, in `f234031`.
 - Guitar tuning is wrong on three of five songs: Crucifix X and one part each of Symbol I and Raven Sky. Bass tuning is wrong on Raven Sky and "constellation".
