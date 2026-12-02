@@ -413,7 +413,7 @@ STAGES: list[Stage] = [
     Stage("tuning", "Check tuning", 2, ["ingest"], st_tuning),
     Stage("separate", "Separate instruments", 1, ["tuning"], st_separate,
           lambda p: {"preset": p.meta.preset}),
-    Stage("beats", "Find beats", 5, ["tuning"], st_beats),
+    Stage("beats", "Find beats", 6, ["tuning"], st_beats),
     Stage("drums", "Transcribe drums", 1, ["separate"], st_drums),
     Stage("bass", "Transcribe bass", 8, ["separate"], st_bass, params=_muscriptor_params),
     Stage("guitar", "Transcribe guitar", 7, ["separate"], st_guitar,
@@ -422,7 +422,7 @@ STAGES: list[Stage] = [
     Stage("other", "Identify other instruments", 4, ["separate"], st_other),
     Stage("vocals", "Transcribe vocals & lyrics", 2, ["separate"], st_vocals,
           params=_vocals_params),
-    Stage("ir", "Assemble score", 5,
+    Stage("ir", "Assemble score", 6,
           ["ingest", "tuning", "separate", "beats", "drums", "bass", "guitar", "keys",
            "other", "vocals"], st_ir),
 ]

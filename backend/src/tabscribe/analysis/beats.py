@@ -85,9 +85,10 @@ def steady_unstable(beats: np.ndarray, window: int = 8, max_cv: float = 0.06,
     return out
 
 
-def split_slow(beats: np.ndarray, min_share: float = 0.15) -> np.ndarray:
-    """When the tracker switches between a tempo and half of it, use the faster one
-    throughout: put a beat in the middle of every interval that is twice the fast one."""
+def split_slow(beats: np.ndarray, min_share: float = 0.15,
+               slow_majority: float = 0.75) -> np.ndarray:
+    """When the tracker switches between a tempo and half of it, use one of them throughout:
+    the slow one if it covers most of the song's time, otherwise the fast one."""
     if len(beats) < 16:
         return beats
     iv = np.diff(beats)
@@ -96,8 +97,24 @@ def split_slow(beats: np.ndarray, min_share: float = 0.15) -> np.ndarray:
     is_slow = np.abs(iv / fast - 2) < 0.3
     if is_fast.mean() < min_share or is_slow.mean() < min_share:
         return beats
+    slow_time, fast_time = iv[is_slow].sum(), iv[is_fast].sum()
+    if slow_time > slow_majority * (slow_time + fast_time):
+        return _thin_fast(beats, fast)
     mids = beats[:-1][is_slow] + iv[is_slow] / 2
     return np.sort(np.r_[beats, mids])
+
+
+def _thin_fast(beats: np.ndarray, fast: float) -> np.ndarray:
+    """Drop every other beat inside runs at the fast tempo."""
+    keep = [float(beats[0])]
+    for i in range(1, len(beats)):
+        gap = beats[i] - keep[-1]
+        ahead = beats[i + 1] - keep[-1] if i + 1 < len(beats) else np.inf
+        # too close to the last kept beat, and the next one completes a slow beat
+        if gap < 1.4 * fast and ahead < 2.5 * fast:
+            continue
+        keep.append(float(beats[i]))
+    return np.asarray(keep)
 
 
 def split_long_bars(beats: np.ndarray, downbeats: np.ndarray, tol: float = 0.07) -> np.ndarray:
@@ -108,6 +125,18 @@ def split_long_bars(beats: np.ndarray, downbeats: np.ndarray, tol: float = 0.07)
     extra = [beats[(a + b) // 2] for a, b in zip(idx, idx[1:], strict=False)
              if b - a in (6, 8)]
     return np.sort(np.r_[downbeats, extra])
+
+
+def _thin_downbeats(beats: np.ndarray, downbeats: np.ndarray, tol: float) -> np.ndarray:
+    """After dropping beats: forget bar lines on dropped beats or only 2 beats after another."""
+    on = [t for t in downbeats if np.min(np.abs(beats - t)) < tol]
+    idx = [int(np.argmin(np.abs(beats - t))) for t in on]
+    out, last = [], -99
+    for t, i in zip(on, idx, strict=True):
+        if i - last >= 3:
+            out.append(t)
+            last = i
+    return np.asarray(out)
 
 
 def off_grid_share(grid: RawGrid, onsets: np.ndarray, tol: float = 0.1) -> float:
@@ -124,7 +153,7 @@ def off_grid_share(grid: RawGrid, onsets: np.ndarray, tol: float = 0.1) -> float
     return float(((np.abs(f - 0.25) < tol) | (np.abs(f - 0.75) < tol)).mean())
 
 
-def fix_half_speed(grid: RawGrid, onsets: np.ndarray, max_bpm: float = 110.0,
+def fix_half_speed(grid: RawGrid, onsets: np.ndarray, max_bpm: float = 95.0,
                    max_share: float = 0.28, min_hits: int = 100) -> RawGrid:
     """Double the tempo when the beat grid is too coarse for the drum and bass hits."""
     if grid.bpmEstimate >= max_bpm or len(onsets) < min_hits:
@@ -145,7 +174,10 @@ def to_grid(beats: np.ndarray, downbeats: np.ndarray, tol: float = 0.07) -> RawG
     beats = np.sort(beats)
     faster = split_slow(beats)
     if len(faster) > len(beats):
-        beats, downbeats = faster, split_long_bars(faster, downbeats, tol)
+        downbeats = split_long_bars(faster, downbeats, tol)
+    elif len(faster) < len(beats):
+        downbeats = _thin_downbeats(faster, downbeats, tol)
+    beats = faster
     beats = steady_unstable(fill_gaps(drop_doubled(beats)))
     out = []
     for t in beats:

@@ -37,3 +37,17 @@ def test_flipping_tempo_uses_the_fast_level():
 def test_steady_tempo_is_unchanged():
     t = np.arange(100) * 0.5
     np.testing.assert_allclose(split_slow(t), t)
+
+
+def test_mostly_slow_song_keeps_the_slow_tempo():
+    a = np.arange(0, 60) * 0.54
+    b = a[-1] + 0.27 * np.arange(1, 41)
+    c = b[-1] + 0.54 * np.arange(1, 61)
+    out = split_slow(np.r_[a, b, c])
+    np.testing.assert_allclose(np.diff(out), 0.54, atol=1e-6)
+
+
+def test_slow_song_with_busy_drums_above_95_is_left_alone():
+    period = 60 / 103
+    grid = to_grid(np.arange(100) * period, np.arange(0, 100, 4) * period)
+    assert fix_half_speed(grid, _hits(period / 2, 198)).bpmEstimate == grid.bpmEstimate
