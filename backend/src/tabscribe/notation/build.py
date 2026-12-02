@@ -34,6 +34,8 @@ FRETTED = {"guitar", "lead_guitar", "rhythm_guitar", "bass"}
 PITCHED = {"vocals", "keys", "other"}
 MONOPHONIC = {"bass", "vocals"}
 FEET = {35, 36, 44}  # kick drums and pedal hi-hat
+COPY_SUFFIX = "@guitar"  # id of a guitar copy: "<source track id>@guitar"
+COPYABLE = {"vocals", "keys", "other", "bass"}
 KEYS_SPLIT = 60  # middle C: right hand above, left hand below
 
 
@@ -81,6 +83,10 @@ def expand_tracks(ir: ScoreIR, settings: Settings, grid: Grid) -> tuple[list[Raw
                 continue
         out.append(t.model_copy(update={"role": role}))
 
+    for t in list(out):  # extra guitar tabs of other parts (e.g. the vocal melody)
+        if t.role in COPYABLE and settings.track(t.id).guitarCopy:
+            out.append(_guitar_copy(t, settings.track(t.id + COPY_SUFFIX).octave))
+
     # measure-range role overrides move notes between the split guitar tracks
     by_id = {t.id: t for t in out}
     for t in list(out):
@@ -115,6 +121,20 @@ def expand_tracks(ir: ScoreIR, settings: Settings, grid: Grid) -> tuple[list[Raw
     return result, split_info
 
 
+def _guitar_copy(t: RawTrack, octave: int | None) -> RawTrack:
+    """The same notes as a guitar part. The octave is the one that fits the fretboard best,
+    the written one if several fit equally well."""
+    low, high = GUITAR_TUNINGS["E Standard"][0][0], GUITAR_TUNINGS["E Standard"][0][-1] + 19
+    if octave is None:
+        octave = min((0, 1, -1, 2, -2, 3, -3), key=lambda o: sum(
+            not low <= n.pitch + 12 * o <= high for n in t.notes))
+    return t.model_copy(update={
+        "id": t.id + COPY_SUFFIX, "role": "lead_guitar", "lyrics": [],
+        "instrument": t.instrument.model_copy(update={
+            "label": "Electric Guitar", "gmProgram": 27, "confidence": 1.0}),
+        "notes": [n.model_copy(update={"pitch": n.pitch + 12 * octave}) for n in t.notes]})
+
+
 def _ts(settings: Settings, track_id: str) -> TrackSettings:
     if track_id in settings.tracks:
         return settings.tracks[track_id]
@@ -138,7 +158,8 @@ def arrange(ir: ScoreIR, settings: Settings) -> ArrangeResult:
     prior = drum_q.beat_subdiv if drum_q else None
     swing = bool(prior) and np.mean([s in (3, 6) for s in prior.values()]) > 0.6
 
-    pitched_notes = [n for t in tracks if t.role != "drums" for n in t.notes]
+    pitched_notes = [n for t in tracks if t.role != "drums"
+                     and not t.id.endswith(COPY_SUFFIX) for n in t.notes]
     tonic, mode, kconf = detect_key(pitched_notes)
     tonic = (tonic + settings.transpose) % 12
     detected.key = (tonic, mode)  # type: ignore[assignment]
@@ -149,9 +170,16 @@ def arrange(ir: ScoreIR, settings: Settings) -> ArrangeResult:
     infos: list[TrackInfo] = []
     lyrics_track_id = None
     for t in tracks:
-        ts = _ts(settings, t.id)
+        ts = settings.track(t.id) if t.id.endswith(COPY_SUFFIX) else _ts(settings, t.id)
         role = t.role
-        info = TrackInfo(id=t.id, name=ts.name or DEFAULT_NAMES.get(role, role.title()),
+        is_copy = t.id.endswith(COPY_SUFFIX)
+        default_name = DEFAULT_NAMES.get(role, role.title())
+        if is_copy:
+            source = next((x for x in tracks if x.id == t.id.removesuffix(COPY_SUFFIX)), None)
+            default_name = DEFAULT_NAMES.get(source.role if source else t.stem, "Part")
+            default_name += " (guitar tab)"
+        mono = role in MONOPHONIC or (is_copy and t.stem in MONOPHONIC)
+        info = TrackInfo(id=t.id, name=ts.name or default_name,
                          role=role, instrument=t.instrument.label,
                          confidence=t.instrument.confidence, stem=t.stem)
         notes = t.notes
@@ -174,7 +202,7 @@ def arrange(ir: ScoreIR, settings: Settings) -> ArrangeResult:
             nt = NTrack(id=t.id, name=info.name, kind="percussion", gmProgram=0,
                         tuning=[0] * 6, showTab=False, showStd=True)
         elif role in FRETTED:
-            q = quantize_cached(grid, notes, polyphonic=role not in MONOPHONIC,
+            q = quantize_cached(grid, notes, polyphonic=not mono,
                          max_subdivision=settings.maxSubdivision, prior=prior, swing=swing)
             ev_in = [(float(grid.time_at(e.tick)), e.pitches) for e in q.events]
             is_bass = role == "bass"
@@ -184,6 +212,9 @@ def arrange(ir: ScoreIR, settings: Settings) -> ArrangeResult:
                 info.tuningName = next((k for k, v in table.items() if v[0] == tuning), "Custom")
                 info.tuningConfidence = 1.0
                 capo_guess = 0
+            elif is_copy:  # not a real guitar part: standard tuning is the sensible default
+                info.tuningName, info.tuningConfidence = "E Standard", 1.0
+                tuning, capo_guess = GUITAR_TUNINGS["E Standard"][0], 0
             else:
                 # Capo is never guessed: band music (rock, metal, J-rock) almost never uses
                 # one and a wrong guess makes the tab unreadable. Users set it manually.

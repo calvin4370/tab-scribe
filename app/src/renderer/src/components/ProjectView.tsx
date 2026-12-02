@@ -8,6 +8,7 @@ import ScoreView, { ScoreHandle } from './ScoreView'
 import TrackPanel from './TrackPanel'
 import EditPanel from './EditPanel'
 import ExportDialog from './ExportDialog'
+import Mixer from './Mixer'
 
 type Mode = 'stems' | 'synth'
 
@@ -49,7 +50,21 @@ export default function ProjectView({
 
   if (loadError) return <div className="center-msg error-text">{loadError}</div>
   if (!project) return <div className="center-msg muted">Loading…</div>
-  if (jobId) return <Processing api={api} jobId={jobId} title={project.title} onFinished={onFinished} />
+  if (jobId) return <Processing api={api} jobId={jobId} title={project.title} mode={project.mode} onFinished={onFinished} />
+  if (!project.arranged && project.mode === 'stems' && Object.keys(project.stems).length > 0 && project.status !== 'failed') {
+    return (
+      <StemsOnly
+        api={api}
+        project={project}
+        onMakeTabs={async () => {
+          const r = await api.makeTabs(project.id)
+          setProject({ ...project, mode: 'tabs' })
+          setJobId(r.jobId)
+        }}
+        onDeleted={onDeleted}
+      />
+    )
+  }
   if (!project.arranged) {
     return (
       <div className="center-msg">
@@ -85,6 +100,196 @@ export default function ProjectView({
   )
 }
 
+/** Load the separated tracks of a song into a player. */
+function useStems(api: Api, projectId: string, stemNames: string[], onEnded: () => void) {
+  const engine = useRef<AudioEngine | null>(null)
+  const [loaded, setLoaded] = useState(0)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    const eng = new AudioEngine()
+    engine.current = eng
+    eng.onEnded = onEnded
+    let cancelled = false
+    setLoaded(0)
+    ;(async () => {
+      for (const name of stemNames) {
+        try {
+          const buf = await api.audioBytes(projectId, name)
+          if (cancelled) return
+          await eng.load(name, buf)
+          if (!cancelled) setLoaded((n) => n + 1)
+        } catch (e) {
+          if (!cancelled) setError((e as Error).message)
+        }
+      }
+    })()
+    return () => {
+      cancelled = true
+      eng.dispose()
+      engine.current = null
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId])
+  return { engine, loaded, error }
+}
+
+/** Repeat a part of the song. */
+function LoopControls({ engine, time, onChange }: { engine: AudioEngine | null; time: number; onChange: () => void }) {
+  const [from, setFrom] = useState<number | null>(null)
+  const loop = engine?.loop ?? null
+  const set = (l: AudioEngine['loop']) => {
+    if (engine) engine.loop = l
+    onChange()
+  }
+  if (loop)
+    return (
+      <button className="btn small ghost" title="Stop repeating" onClick={() => set(null)}>
+        Loop {fmtTime(loop.from)}–{fmtTime(loop.to)} ✕
+      </button>
+    )
+  if (from === null)
+    return (
+      <button className="btn small ghost" title="Start of the part to repeat" onClick={() => setFrom(time)}>
+        Loop from here
+      </button>
+    )
+  return (
+    <button
+      className="btn small"
+      title="End of the part to repeat"
+      onClick={() => {
+        if (time > from + 0.5) set({ from, to: time })
+        setFrom(null)
+      }}
+    >
+      {time > from + 0.5 ? `Loop ${fmtTime(from)} to here` : 'Cancel loop'}
+    </button>
+  )
+}
+
+/** A song that was only separated: player and mixer, without tabs. */
+function StemsOnly({
+  api,
+  project,
+  onMakeTabs,
+  onDeleted
+}: {
+  api: Api
+  project: ProjectSummary
+  onMakeTabs: () => Promise<void>
+  onDeleted: () => void
+}) {
+  const stemNames = Object.keys(project.stems)
+  const [playing, setPlaying] = useState(false)
+  const [time, setTime] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [, redraw] = useState(0)
+  const { engine, loaded, error } = useStems(api, project.id, stemNames, () => setPlaying(false))
+  const duration = project.durationSec || engine.current?.duration || 0
+
+  useEffect(() => {
+    if (!playing) return
+    let raf = 0
+    const step = () => {
+      engine.current?.checkLoop()
+      setTime(engine.current?.currentTime() ?? 0)
+      raf = requestAnimationFrame(step)
+    }
+    raf = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(raf)
+  }, [playing, engine])
+
+  const toggle = useCallback(() => {
+    const eng = engine.current
+    if (!eng || loaded === 0) return
+    if (eng.playing) eng.pause()
+    else eng.play()
+    setPlaying(eng.playing)
+  }, [engine, loaded])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).tagName === 'INPUT' || e.code !== 'Space') return
+      e.preventDefault()
+      toggle()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [toggle])
+
+  const seek = (t: number) => {
+    engine.current?.seek(t)
+    setTime(t)
+  }
+  return (
+    <div className="workspace">
+      <header className="ws-header">
+        <div className="ws-title">
+          <h2 className="ellipsis" title={project.title}>
+            {project.title}
+          </h2>
+          <div className="muted small">
+            {project.artist ? `${project.artist} · ` : ''}
+            {fmtTime(duration)} · {project.preset} separation · tracks only
+          </div>
+        </div>
+        <div className="row gap">
+          <Menu
+            items={[
+              {
+                label: 'Delete song',
+                danger: true,
+                onClick: async () => {
+                  if (confirm(`Delete "${project.title}" and all its files?`)) {
+                    await api.deleteProject(project.id)
+                    onDeleted()
+                  }
+                }
+              }
+            ]}
+          />
+          <button
+            className="btn primary"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true)
+              engine.current?.pause()
+              try {
+                await onMakeTabs()
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            Make tabs
+          </button>
+        </div>
+      </header>
+      <div className="transport">
+        <button className="play-btn" onClick={toggle} disabled={loaded === 0}>
+          {playing ? '❚❚' : '▶'}
+        </button>
+        <span className="time">
+          {fmtTime(time)} / {fmtTime(duration)}
+        </span>
+        <input className="seek" type="range" min={0} max={duration || 1} step={0.1} value={Math.min(time, duration)} onChange={(e) => seek(+e.target.value)} />
+        <LoopControls engine={engine.current} time={time} onChange={() => redraw((x) => x + 1)} />
+      </div>
+      {error && <div className="banner warn">Could not load all tracks: {error}</div>}
+      <Mixer
+        api={api}
+        projectId={project.id}
+        engine={engine.current}
+        stemNames={stemNames}
+        time={time}
+        duration={duration}
+        onSeek={seek}
+        onChange={() => redraw((x) => x + 1)}
+      />
+    </div>
+  )
+}
+
 function Workspace({
   api,
   project,
@@ -100,12 +305,10 @@ function Workspace({
 }) {
   const arranged = project.arranged!
   const score = useRef<ScoreHandle>(null)
-  const engine = useRef<AudioEngine | null>(null)
+  const [view, setView] = useState<'tabs' | 'mixer'>('tabs')
   const [mode, setMode] = useState<Mode>('stems')
   const [playing, setPlaying] = useState(false)
   const [time, setTime] = useState(0)
-  const [stemsLoaded, setStemsLoaded] = useState(0)
-  const [stemError, setStemError] = useState<string | null>(null)
   const [, forceStems] = useState(0)
   const [selected, setSelected] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -122,33 +325,8 @@ function Workspace({
     [arranged.grid]
   )
   const stemNames = Object.keys(project.stems)
+  const { engine, loaded: stemsLoaded, error: stemError } = useStems(api, project.id, stemNames, () => setPlaying(false))
   const duration = project.durationSec || engine.current?.duration || 0
-
-  // load stems for playback
-  useEffect(() => {
-    const eng = new AudioEngine()
-    engine.current = eng
-    eng.onEnded = () => setPlaying(false)
-    let cancelled = false
-    ;(async () => {
-      for (const name of stemNames) {
-        try {
-          const buf = await api.audioBytes(project.id, name)
-          if (cancelled) return
-          await eng.load(name, buf)
-          setStemsLoaded((n) => n + 1)
-        } catch (e) {
-          if (!cancelled) setStemError((e as Error).message)
-        }
-      }
-    })()
-    return () => {
-      cancelled = true
-      eng.dispose()
-      engine.current = null
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project.id])
 
   // drive the score cursor from the stem playback clock
   useEffect(() => {
@@ -157,6 +335,7 @@ function Workspace({
     const step = () => {
       const eng = engine.current
       if (eng) {
+        eng.checkLoop()
         const t = eng.currentTime()
         setTime(t)
         const tick = timeMap.tickAt(t)
@@ -274,6 +453,20 @@ function Workspace({
     return () => window.removeEventListener('keydown', onKey)
   }, [togglePlay, doUndo, doRedo])
 
+  const seekTime = (t: number) => {
+    engine.current?.seek(t)
+    setTime(t)
+    score.current?.setTick(timeMap.tickAt(t))
+    score.current?.scrollToCursor()
+  }
+  // the part a separated track became, for "make guitar tab"
+  const trackOfStem = (stem: string) => arranged.tracks.find((t) => t.stem === stem && !t.id.endsWith('@guitar'))
+  const toggleGuitarCopy = (id: string) => {
+    const s: Settings = JSON.parse(JSON.stringify(project.settings))
+    s.tracks[id] = { ...(s.tracks[id] ?? {}), guitarCopy: !s.tracks[id]?.guitarCopy }
+    delete s.tracks[id + '@guitar']
+    void applySettings(s)
+  }
   const visible = arranged.tracks
     .map((t, i) => ((project.settings.tracks[t.id]?.visible ?? true) ? i : -1))
     .filter((i) => i >= 0)
@@ -295,6 +488,20 @@ function Workspace({
             {keyName(arranged.detected.key)} · {tempos.length === 1 ? `${tempos[0]} BPM` : `${Math.min(...tempos)}–${Math.max(...tempos)} BPM`} ·{' '}
             {arranged.measures.length} bars · {fmtTime(project.durationSec)} · {project.preset} separation
           </div>
+        </div>
+        <div className="segmented">
+          <button className={view === 'tabs' ? 'on' : ''} onClick={() => setView('tabs')}>
+            Tabs
+          </button>
+          <button
+            className={view === 'mixer' ? 'on' : ''}
+            onClick={() => {
+              switchMode('stems')
+              setView('mixer')
+            }}
+          >
+            Mixer
+          </button>
         </div>
         <div className="row gap">
           <button className="btn small ghost" disabled={!undo.length || busy} onClick={doUndo} title="Undo (Ctrl+Z)">
@@ -343,24 +550,19 @@ function Workspace({
           step={0.1}
           value={Math.min(time, duration)}
           disabled={mode !== 'stems'}
-          onChange={(e) => {
-            const t = +e.target.value
-            engine.current?.seek(t)
-            setTime(t)
-            score.current?.setTick(timeMap.tickAt(t))
-            score.current?.scrollToCursor()
-          }}
+          onChange={(e) => seekTime(+e.target.value)}
         />
         <span className="muted small">bar {currentMeasure}</span>
-        <div className="segmented small">
+        {mode === 'stems' && <LoopControls engine={eng} time={time} onChange={() => forceStems((x) => x + 1)} />}
+        {view === 'tabs' && <div className="segmented small">
           <button className={mode === 'stems' ? 'on' : ''} onClick={() => switchMode('stems')} title="Play the separated recording">
             Recording
           </button>
           <button className={mode === 'synth' ? 'on' : ''} onClick={() => switchMode('synth')} title="Play the tabs with a synthesizer">
             Tab playback
           </button>
-        </div>
-        {mode === 'stems' && (
+        </div>}
+        {mode === 'stems' && view === 'tabs' && (
           <div className="stem-mixer">
             {stemNames.map((s) => {
               const st = eng?.stems.find((x) => x.name === s)
@@ -381,7 +583,7 @@ function Workspace({
             })}
           </div>
         )}
-        <div className="zoom">
+        {view === 'tabs' && <div className="zoom">
           <button className="icon-btn" onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.1).toFixed(2)))}>
             −
           </button>
@@ -389,12 +591,44 @@ function Workspace({
           <button className="icon-btn" onClick={() => setZoom((z) => Math.min(1.6, +(z + 0.1).toFixed(2)))}>
             +
           </button>
-        </div>
+        </div>}
       </div>
       {stemError && <div className="banner warn">Could not load all audio stems: {stemError}</div>}
       {editError && <div className="banner error">{editError}</div>}
 
-      <div className="ws-body">
+      {view === 'mixer' && (
+        <Mixer
+          api={api}
+          projectId={project.id}
+          engine={eng}
+          stemNames={stemNames}
+          time={time}
+          duration={duration}
+          onSeek={seekTime}
+          onChange={() => forceStems((x) => x + 1)}
+          actions={(stem) => {
+            const t = trackOfStem(stem)
+            if (!t || !['vocals', 'keys', 'other', 'bass'].includes(t.role)) return null
+            const on = !!project.settings.tracks[t.id]?.guitarCopy
+            return (
+              <button
+                className="btn small"
+                disabled={busy}
+                onClick={() => {
+                  if (!on) {
+                    setSelected(t.id + '@guitar')
+                    setView('tabs')
+                  }
+                  toggleGuitarCopy(t.id)
+                }}
+              >
+                {on ? 'Remove guitar tab' : 'Make guitar tab'}
+              </button>
+            )
+          }}
+        />
+      )}
+      <div className={`ws-body ${view === 'mixer' ? 'hidden' : ''}`}>
         <TrackPanel
           tracks={arranged.tracks}
           settings={project.settings}

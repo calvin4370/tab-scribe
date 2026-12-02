@@ -34,6 +34,8 @@ export interface TrackSettings {
   showStd?: boolean
   gmProgram?: number | null
   roleOverrides?: RoleOverride[]
+  guitarCopy?: boolean
+  octave?: number | null
 }
 
 export interface Settings {
@@ -82,6 +84,7 @@ export interface ProjectSummary {
   artist: string | null
   source: { kind: 'file' | 'youtube'; path?: string | null; url?: string | null }
   preset: 'quality' | 'fast'
+  mode: 'tabs' | 'stems'
   createdAt: number
   updatedAt: number
   status: 'new' | 'running' | 'ready' | 'failed'
@@ -145,12 +148,13 @@ export class Api {
     return (await r.json()) as T
   }
 
-  stages = () => this.req<StageInfo[]>('GET', '/stages')
+  stages = (mode: 'tabs' | 'stems' = 'tabs') => this.req<StageInfo[]>('GET', `/stages?mode=${mode}`)
   projects = () => this.req<ProjectListItem[]>('GET', '/projects')
   project = (id: string) => this.req<ProjectSummary>('GET', `/projects/${id}`)
   deleteProject = (id: string) => this.req<{ ok: boolean }>('DELETE', `/projects/${id}`)
-  createProject = (source: ProjectSummary['source'], preset: 'quality' | 'fast') =>
-    this.req<{ project: ProjectSummary; jobId: string }>('POST', '/projects', { source, preset })
+  createProject = (source: ProjectSummary['source'], preset: 'quality' | 'fast', mode: 'tabs' | 'stems' = 'tabs') =>
+    this.req<{ project: ProjectSummary; jobId: string }>('POST', '/projects', { source, preset, mode })
+  makeTabs = (id: string) => this.req<{ jobId: string }>('POST', `/projects/${id}/make-tabs`)
   run = (id: string, fromStage?: string) =>
     this.req<{ jobId: string }>('POST', `/projects/${id}/run`, { fromStage: fromStage ?? null })
   setPreset = (id: string, preset: 'quality' | 'fast') =>

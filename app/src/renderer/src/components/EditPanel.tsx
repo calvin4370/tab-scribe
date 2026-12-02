@@ -241,6 +241,8 @@ function TrackEdits({
   const presetName = Object.entries(presets).find(([, v]) => tuning && v.join() === tuning.join())?.[0] ?? 'custom'
   const baseId = track.id.split(':')[0]
   const isSplitGuitar = track.id.includes(':')
+  const isCopy = track.id.endsWith('@guitar')
+  const canCopy = ['vocals', 'keys', 'other', 'bass'].includes(track.role) && !isCopy
   const others = arranged.tracks.filter((t) => t.id !== track.id)
 
   return (
@@ -257,7 +259,7 @@ function TrackEdits({
             onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
           />
         </label>
-        {!isSplitGuitar && (
+        {!isSplitGuitar && !isCopy && (
           <label className="field">
             <span>Instrument role</span>
             <select value={ts.role ?? track.role} onChange={(e) => set({ role: e.target.value as Role })}>
@@ -280,6 +282,45 @@ function TrackEdits({
           </label>
         </div>
       </section>
+
+      {canCopy && (
+        <section>
+          <h4>Play it on guitar</h4>
+          <p className="muted small">Adds these notes as an extra guitar tab. This track stays as it is.</p>
+          <button
+            className="btn small"
+            onClick={() => {
+              const s = clone(settings)
+              s.tracks[track.id] = { ...(s.tracks[track.id] ?? {}), guitarCopy: !ts.guitarCopy }
+              delete s.tracks[track.id + '@guitar']
+              onChange(s)
+            }}
+          >
+            {ts.guitarCopy ? 'Remove guitar tab' : 'Make guitar tab'}
+          </button>
+        </section>
+      )}
+
+      {isCopy && (
+        <section>
+          <h4>Octave</h4>
+          <div className="stepper">
+            <span>Move by</span>
+            <button className="btn small" disabled={(ts.octave ?? 0) <= -3} onClick={() => set({ octave: (ts.octave ?? 0) - 1 })}>
+              −
+            </button>
+            <span className="value">{ts.octave == null ? 'auto' : ts.octave > 0 ? `+${ts.octave}` : ts.octave}</span>
+            <button className="btn small" disabled={(ts.octave ?? 0) >= 3} onClick={() => set({ octave: (ts.octave ?? 0) + 1 })}>
+              +
+            </button>
+            {ts.octave != null && (
+              <button className="btn small ghost" onClick={() => set({ octave: null })}>
+                auto
+              </button>
+            )}
+          </div>
+        </section>
+      )}
 
       {fretted && (
         <section>
@@ -348,7 +389,7 @@ function TrackEdits({
         </section>
       )}
 
-      {(track.role === 'lead_guitar' || track.role === 'rhythm_guitar' || track.role === 'guitar') && (
+      {!isCopy && (track.role === 'lead_guitar' || track.role === 'rhythm_guitar' || track.role === 'guitar') && (
         <section>
           <h4>Lead / rhythm</h4>
           {isSplitGuitar ? (
@@ -422,7 +463,17 @@ function TrackEdits({
             </select>
           </label>
         )}
-        <button className="btn small danger" onClick={() => set({ deleted: true })}>
+        <button
+          className="btn small danger"
+          onClick={() => {
+            if (!isCopy) return set({ deleted: true })
+            const s = clone(settings)
+            const source = track.id.replace('@guitar', '')
+            s.tracks[source] = { ...(s.tracks[source] ?? {}), guitarCopy: false }
+            delete s.tracks[track.id]
+            onChange(s)
+          }}
+        >
           Delete track
         </button>
       </section>

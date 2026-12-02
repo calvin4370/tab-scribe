@@ -16,6 +16,8 @@ export class AudioEngine {
   private startOffset = 0
   private _playing = false
   private master: GainNode
+  private peakCache = new Map<string, Float32Array>()
+  loop: { from: number; to: number } | null = null
   stems: StemState[] = []
   duration = 0
   onEnded: (() => void) | null = null
@@ -32,6 +34,7 @@ export class AudioEngine {
   async load(name: string, data: ArrayBuffer): Promise<void> {
     const buf = await this.ctx.decodeAudioData(data)
     this.buffers.set(name, buf)
+    this.peakCache.set(name, peaksOf(buf))
     const g = this.ctx.createGain()
     g.connect(this.master)
     this.gains.set(name, g)
@@ -42,9 +45,19 @@ export class AudioEngine {
     this.applyGains()
   }
 
+  /** Loudest sample per slice, for drawing the waveform. */
+  peaks(name: string): Float32Array | null {
+    return this.peakCache.get(name) ?? null
+  }
+
   currentTime(): number {
     if (!this._playing) return this.startOffset
-    return this.startOffset + (this.ctx.currentTime - this.startCtxTime)
+    return this.startOffset + Math.max(0, this.ctx.currentTime - this.startCtxTime)
+  }
+
+  /** Jump back to the loop start when playback passes its end. Call this while playing. */
+  checkLoop(): void {
+    if (this._playing && this.loop && this.currentTime() >= this.loop.to) this.play(this.loop.from)
   }
 
   play(from?: number): void {
@@ -124,4 +137,20 @@ export class AudioEngine {
     this.stopSources()
     void this.ctx.close()
   }
+}
+
+function peaksOf(buf: AudioBuffer, slices = 2000): Float32Array {
+  const out = new Float32Array(slices)
+  const step = buf.length / slices
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const d = buf.getChannelData(c)
+    for (let i = 0; i < slices; i++) {
+      const end = Math.min(d.length, Math.floor((i + 1) * step))
+      let m = out[i]
+      // every 8th sample is plenty for a picture and keeps loading fast
+      for (let k = Math.floor(i * step); k < end; k += 8) m = Math.max(m, Math.abs(d[k]))
+      out[i] = m
+    }
+  }
+  return out
 }

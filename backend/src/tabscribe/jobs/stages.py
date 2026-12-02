@@ -429,7 +429,12 @@ STAGES: list[Stage] = [
 STAGE_BY_NAME = {s.name: s for s in STAGES}
 
 
-def stage_plan() -> list[dict]:
+STEMS_ONLY = ("ingest", "tuning", "separate")
+
+
+def stage_plan(mode: str = "tabs") -> list[dict]:
+    if mode == "stems":
+        return [{"stage": s.name, "label": s.label} for s in STAGES if s.name in STEMS_ONLY]
     return [{"stage": s.name, "label": s.label} for s in STAGES] + [
         {"stage": "arrange", "label": "Write tabs"}]
 
@@ -440,7 +445,10 @@ def run_pipeline(project: Project, emit: Emit, from_stage: str | None = None,
     keys: dict[str, str] = {}
     outputs: dict[str, dict] = {}
     force = False
+    stems_only = project.meta.mode == "stems"
     for st in STAGES:
+        if stems_only and st.name not in STEMS_ONLY:
+            continue
         if st.name == from_stage:
             force = True
         if should_cancel():
@@ -477,6 +485,8 @@ def run_pipeline(project: Project, emit: Emit, from_stage: str | None = None,
         emit({"type": "progress", "stage": st.name, "status": "done", "progress": 1.0,
               "message": f"{time.time() - t0:.1f}s"})
 
+    if stems_only:
+        return
     emit({"type": "progress", "stage": "arrange", "status": "running", "progress": 0.0,
           "message": ""})
     from tabscribe.jobs.arrange_io import rebuild

@@ -21,7 +21,7 @@ from tabscribe.audio.io import read_json
 from tabscribe.jobs.runner import JobManager
 from tabscribe.jobs.stages import stage_plan
 from tabscribe.project.settings import Settings
-from tabscribe.project.store import Preset, Project, ProjectStore, SourceSpec
+from tabscribe.project.store import Mode, Preset, Project, ProjectStore, SourceSpec
 
 TOKEN = os.environ.get("TABSCRIBE_TOKEN") or secrets.token_urlsafe(24)
 
@@ -29,6 +29,7 @@ TOKEN = os.environ.get("TABSCRIBE_TOKEN") or secrets.token_urlsafe(24)
 class CreateProject(BaseModel):
     source: SourceSpec
     preset: Preset = "quality"
+    mode: Mode = "tabs"
     title: str | None = None
 
 
@@ -39,7 +40,8 @@ class RunRequest(BaseModel):
 class ExportRequest(BaseModel):
     format: Literal["gp5", "midi", "stems"]
     path: str  # destination file (gp5/midi) or folder (stems)
-    tracks: list[str] | None = None  # track ids to include (default: settings.export)
+    # track ids (stems: stem names) to include; default: settings.export (stems: all)
+    tracks: list[str] | None = None
 
 
 def create_app(store: ProjectStore | None = None, jobs: JobManager | None = None) -> FastAPI:
@@ -80,8 +82,8 @@ def create_app(store: ProjectStore | None = None, jobs: JobManager | None = None
         return {"ok": True, "version": __version__, "device": device()}
 
     @app.get("/stages", dependencies=[Depends(auth)])
-    def stages() -> list[dict]:
-        return stage_plan()
+    def stages(mode: Mode = "tabs") -> list[dict]:
+        return stage_plan(mode)
 
     @app.get("/projects", dependencies=[Depends(auth)])
     def list_projects() -> list[dict]:
@@ -106,7 +108,7 @@ def create_app(store: ProjectStore | None = None, jobs: JobManager | None = None
             if not body.source.path or not Path(body.source.path).is_file():
                 raise HTTPException(400, "file not found")
             title = title or Path(body.source.path).stem
-        p = app.state.store.create(body.source, title, body.preset)
+        p = app.state.store.create(body.source, title, body.preset, body.mode)
         job = app.state.jobs.submit(p.id, p.root)
         return {"project": summary(p), "jobId": job.id}
 
@@ -128,6 +130,16 @@ def create_app(store: ProjectStore | None = None, jobs: JobManager | None = None
         p = project_or_404(pid)
         job = app.state.jobs.submit(p.id, p.root, body.fromStage)
         return {"jobId": job.id}
+
+    @app.post("/projects/{pid}/make-tabs", dependencies=[Depends(auth)])
+    def make_tabs(pid: str) -> dict:
+        """Continue a separate-only song with the full transcription."""
+        p = project_or_404(pid)
+        with p.lock():
+            p.reload()
+            p.meta.mode = "tabs"
+            p.save()
+        return {"jobId": app.state.jobs.submit(p.id, p.root).id}
 
     @app.patch("/projects/{pid}/preset", dependencies=[Depends(auth)])
     def set_preset(pid: str, body: dict) -> dict:
@@ -291,6 +303,8 @@ def _export(p: Project, body: ExportRequest) -> dict:
         dst.mkdir(parents=True, exist_ok=True)
         written = []
         for name, rel in sep.outputs.get("play", {}).items():
+            if body.tracks is not None and name not in body.tracks:
+                continue
             out = dst / f"{p.meta.title[:60]} - {name}.flac".replace("/", "-")
             shutil.copy2(p.path(rel), out)
             written.append(str(out))

@@ -8,6 +8,7 @@ export default function Home({ api, onCreated }: { api: Api; onCreated: (id: str
   const [url, setUrl] = useState('')
   const [file, setFile] = useState<string | null>(null)
   const [preset, setPreset] = useState<'quality' | 'fast'>('quality')
+  const [mode, setMode] = useState<'tabs' | 'stems'>('tabs')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [drag, setDrag] = useState(false)
@@ -23,7 +24,7 @@ export default function Home({ api, onCreated }: { api: Api; onCreated: (id: str
     setBusy(true)
     setError(null)
     try {
-      const r = await api.createProject(source, preset)
+      const r = await api.createProject(source, preset, mode)
       onCreated(r.project.id)
     } catch (e) {
       setError((e as Error).message)
@@ -49,7 +50,7 @@ export default function Home({ api, onCreated }: { api: Api; onCreated: (id: str
 
   return (
     <div className="home">
-      <h1>New transcription</h1>
+      <h1>New song</h1>
       <p className="muted lead">
         Drop a song or paste a YouTube link. Tab Scribe separates the instruments, identifies them and
         writes a multi-track Guitar Pro file you can open in Songsterr or MuseScore.
@@ -114,6 +115,20 @@ export default function Home({ api, onCreated }: { api: Api; onCreated: (id: str
 
       <div className="preset-row">
         <div className="segmented">
+          <button className={mode === 'tabs' ? 'on' : ''} onClick={() => setMode('tabs')}>
+            Tabs + tracks
+          </button>
+          <button className={mode === 'stems' ? 'on' : ''} onClick={() => setMode('stems')}>
+            Only separate tracks
+          </button>
+        </div>
+        <span className="muted small">
+          {mode === 'tabs' ? 'Separates the instruments and writes tabs.' : 'Faster. You can make the tabs later.'}
+        </span>
+      </div>
+
+      <div className="preset-row">
+        <div className="segmented">
           <button className={preset === 'quality' ? 'on' : ''} onClick={() => setPreset('quality')}>
             Quality
           </button>
@@ -123,7 +138,7 @@ export default function Home({ api, onCreated }: { api: Api; onCreated: (id: str
         </div>
         <span className="muted small">
           {preset === 'quality'
-            ? 'Best separation (RoFormer). About a minute per song on your GPU.'
+            ? 'Best separation (RoFormer).'
             : 'Quicker separation (Demucs), more instrument bleed.'}
         </span>
       </div>
@@ -131,7 +146,7 @@ export default function Home({ api, onCreated }: { api: Api; onCreated: (id: str
       {error && <div className="error-box">{error}</div>}
 
       <button className="btn primary big" disabled={!source || busy} onClick={start}>
-        {busy ? 'Starting…' : 'Transcribe'}
+        {busy ? 'Starting…' : mode === 'tabs' ? 'Transcribe' : 'Separate'}
       </button>
       <p className="muted small fine">
         Only process music you have the right to use. Downloads from YouTube are for personal practice.

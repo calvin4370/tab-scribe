@@ -45,6 +45,8 @@ class TrackSettings(BaseModel):
     showStd: bool = True
     gmProgram: int | None = Field(None, ge=0, le=127)
     roleOverrides: list[RoleOverride] = Field(default_factory=list)
+    guitarCopy: bool = False  # also write this part as an extra guitar tab
+    octave: int | None = Field(None, ge=-3, le=3)  # guitar copies only; None = choose
 
     @field_validator("tuning")
     @classmethod

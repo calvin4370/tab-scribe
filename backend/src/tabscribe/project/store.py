@@ -29,6 +29,9 @@ from tabscribe.project.settings import Settings
 Preset = Literal["quality", "fast"]
 
 
+Mode = Literal["tabs", "stems"]  # stems: only separate the instruments
+
+
 class SourceSpec(BaseModel):
     kind: Literal["file", "youtube"]
     path: str | None = None
@@ -48,6 +51,7 @@ class ProjectMeta(BaseModel):
     artist: str | None = None
     source: SourceSpec
     preset: Preset = "quality"
+    mode: Mode = "tabs"
     createdAt: float = Field(default_factory=time.time)
     updatedAt: float = Field(default_factory=time.time)
     status: Literal["new", "running", "ready", "failed"] = "new"
@@ -114,11 +118,12 @@ class ProjectStore:
         self.root = root
         self.root.mkdir(parents=True, exist_ok=True)
 
-    def create(self, source: SourceSpec, title: str, preset: Preset = "quality") -> Project:
+    def create(self, source: SourceSpec, title: str, preset: Preset = "quality",
+               mode: Mode = "tabs") -> Project:
         pid = f"{_slug(title)}-{uuid.uuid4().hex[:8]}"
         root = self.root / pid
         root.mkdir(parents=True)
-        meta = ProjectMeta(id=pid, title=title, source=source, preset=preset)
+        meta = ProjectMeta(id=pid, title=title, source=source, preset=preset, mode=mode)
         write_json(root / "project.json", meta.model_dump(mode="json"))
         return Project(root)
 

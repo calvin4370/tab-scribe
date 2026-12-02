@@ -11,11 +11,13 @@ export default function Processing({
   api,
   jobId,
   title,
+  mode = 'tabs',
   onFinished
 }: {
   api: Api
   jobId: string
   title: string
+  mode?: 'tabs' | 'stems'
   onFinished: (ok: boolean) => void
 }) {
   const [stages, setStages] = useState<StageInfo[]>([])
@@ -26,10 +28,10 @@ export default function Processing({
   const [, tick] = useState(0)
 
   useEffect(() => {
-    void api.stages().then(setStages)
+    void api.stages(mode).then(setStages)
     const t = setInterval(() => tick((x) => x + 1), 1000)
     return () => clearInterval(t)
-  }, [api])
+  }, [api, mode])
 
   useEffect(() => {
     const ws = api.jobSocket(jobId)
