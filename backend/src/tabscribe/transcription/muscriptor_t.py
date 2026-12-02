@@ -10,12 +10,12 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 import tempfile
 from pathlib import Path
 
 from tabscribe.config import MODELS_DIR, TOOLS_DIR
 from tabscribe.project.ir import RawNote
+from tabscribe.transcription.helper_process import run_helper
 
 PYTHON = TOOLS_DIR / "muscriptor" / ".venv" / (
     "Scripts/python.exe" if os.name == "nt" else "bin/python")
@@ -37,16 +37,12 @@ def transcribe(stem: Path, instruments: str, id_prefix: str,
     with tempfile.TemporaryDirectory() as d:
         out = Path(d) / "notes.json"
         for attempt in (1, 2):  # it has crashed once without a message; a second try worked
-            proc = subprocess.run(
-                [str(PYTHON), str(WORKER), str(WEIGHTS), str(stem.resolve()), str(out),
-                 instruments],
-                capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
-                timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            if proc.returncode == 0 and out.exists():
+            code, err = run_helper([str(PYTHON), str(WORKER), str(WEIGHTS), str(stem.resolve()),
+                                    str(out), instruments], env, timeout)
+            if code == 0 and out.exists():
                 break
             if attempt == 2:
-                raise RuntimeError(f"MuScriptor failed (exit code {proc.returncode}): "
-                                   + proc.stderr.strip()[-500:])
+                raise RuntimeError(f"MuScriptor failed (exit code {code}): " + err[-500:])
         raw = json.loads(out.read_text(encoding="utf-8"))
     return to_notes(raw, id_prefix)
 

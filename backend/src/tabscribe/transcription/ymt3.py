@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 import tempfile
 from pathlib import Path
 
 from tabscribe.config import TOOLS_DIR
 from tabscribe.project.ir import RawNote
+from tabscribe.transcription.helper_process import run_helper
 
 ROOT = TOOLS_DIR / "yourmt3"
 PYTHON = ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
@@ -47,12 +47,10 @@ def transcribe_vocals(stem: Path, timeout: float = 900.0) -> list[RawNote]:
     env.pop("PYTHONPATH", None)
     with tempfile.TemporaryDirectory() as d:
         out = Path(d) / "notes.json"
-        proc = subprocess.run(
-            [str(PYTHON), str(WORKER), str(ROOT), str(stem.resolve()), str(out)],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
-            timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        if proc.returncode != 0 or not out.exists():
-            raise RuntimeError("YourMT3+ failed: " + proc.stderr.strip()[-500:])
+        code, err = run_helper([str(PYTHON), str(WORKER), str(ROOT), str(stem.resolve()),
+                                str(out)], env, timeout)
+        if code != 0 or not out.exists():
+            raise RuntimeError(f"YourMT3+ failed (exit code {code}): " + err[-500:])
         raw = json.loads(out.read_text(encoding="utf-8"))
     notes = [RawNote(id="", onset=n["onset"], offset=max(n["offset"], n["onset"] + 0.05),
                      pitch=n["pitch"], velocity=90, confidence=0.8)

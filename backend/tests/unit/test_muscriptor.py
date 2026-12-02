@@ -45,18 +45,14 @@ def test_failing_program_falls_back(monkeypatch):
 def test_a_crash_is_tried_once_more(monkeypatch, tmp_path):
     calls = []
 
-    class Done:
-        def __init__(self, code):
-            self.returncode, self.stderr = code, ""
-
-    def run(cmd, **_k):
+    def run(cmd, _env, _timeout):
         calls.append(cmd)
         if len(calls) == 1:
-            return Done(1)
+            return 1, ""
         Path(cmd[4]).write_text('[{"onset": 0.5, "offset": 1.0, "pitch": 40}]')
-        return Done(0)
+        return 0, ""
 
-    monkeypatch.setattr(muscriptor.subprocess, "run", run)
+    monkeypatch.setattr(muscriptor, "run_helper", run)
     out = muscriptor.transcribe(tmp_path / "a.flac", muscriptor.BASS, "b")
     assert len(calls) == 2 and [n.pitch for n in out] == [40]
 

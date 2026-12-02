@@ -8,6 +8,7 @@ Not imported by the app.
 import json
 import sys
 
+import watch_parent  # noqa: F401  (same folder)
 import torch
 from muscriptor import NoteEndEvent, TranscriptionModel
 from muscriptor import transcription_model as tm
