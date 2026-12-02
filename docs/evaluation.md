@@ -59,6 +59,8 @@ Scores run from 0 to 1. A note counts if its pitch is exact and it starts within
 
 Matching notes by luck gives about 0.08 for guitar and 0.07 for bass. Low 7-string notes: 0.02 → 0.69 (Crucifix X) and 0.00 → 0.71 (Symbol I). Drums: kick 0.83–1.00, snare 0.86–0.96, cymbals 0.60–0.90, toms 0.34–0.81.
 
+Note added 3 December 2026: the Raven Sky tab is a custom band score with both guitars in E standard, not a copy of the recording. The app wrote 126 guitar notes below E2; the tab has 109 of them one octave higher, so they are probably right. Counting them as right would lift Raven Sky guitar from 0.53 to 0.59. Its guitar tuning (app: Drop C#) should not be counted as wrong. The numbers in this file are unchanged.
+
 Problems seen:
 - Tempo is doubled on Crucifix X (207 instead of 103) and Symbol I (235 instead of 118). The tempo fixes added in section 0 caused both: the half-speed rule on Crucifix X, the flipping-speed rule on Symbol I. The notes are still right, but the bars are half as long as in the tabs. Fixed since, in `f234031`.
 - Guitar tuning is wrong on three of five songs: Crucifix X and one part each of Symbol I and Raven Sky. Bass tuning is wrong on Raven Sky and "constellation".
