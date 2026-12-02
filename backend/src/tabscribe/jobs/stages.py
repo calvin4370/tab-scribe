@@ -13,7 +13,7 @@ import logging
 import time
 import traceback
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -44,6 +44,7 @@ class Cancelled(Exception):
 class Ctx:
     project: Project
     emit: Emit
+    fell_back: set[str] = field(default_factory=set)  # stages that used the basic method
 
     def progress(self, stage: str, p: float, msg: str = "") -> None:
         self.emit({"type": "progress", "stage": stage, "status": "running",
@@ -165,6 +166,7 @@ def _muscriptor(ctx: Ctx, stem: Path, part: str, prefix: str) -> list[RawNote]:
         return notes if part == "guitar" or mus.is_bass_line(notes) else []
     except Exception as e:  # optional tool: fall back to Basic Pitch
         log.warning("%s", e)
+        ctx.fell_back.add(part)
         ctx.progress(part, 0.5, "MuScriptor failed, using the basic method")
         return []
 
@@ -292,6 +294,7 @@ def st_vocals(ctx: Ctx, deps: dict) -> dict:
             notes, how = ymt3.transcribe_vocals(stem), "yourmt3"
         except Exception as e:  # optional tool: fall back to pitch tracking
             log.warning("%s", e)
+            ctx.fell_back.add("vocals")
             ctx.progress("vocals", 0.7, "YourMT3+ failed, using the basic method")
     if not notes:
         how = "torchcrepe"
@@ -439,6 +442,9 @@ def stage_plan(mode: str = "tabs") -> list[dict]:
         {"stage": "arrange", "label": "Write tabs"}]
 
 
+FALLBACK = "-fallback"
+
+
 def run_pipeline(project: Project, emit: Emit, from_stage: str | None = None,
                  should_cancel: Callable[[], bool] = lambda: False) -> None:
     ctx = Ctx(project, emit)
@@ -476,6 +482,8 @@ def run_pipeline(project: Project, emit: Emit, from_stage: str | None = None,
                   "message": msg, "trace": traceback.format_exc()})
             raise
         outputs[st.name] = out
+        if st.name in ctx.fell_back:  # a changed key: the next run tries the better method again
+            keys[st.name] = key = key + FALLBACK
         with project.lock():
             project.reload()
             project.meta.cache[st.name] = StageRecord(key=key, outputs=out,

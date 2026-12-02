@@ -7,6 +7,7 @@ from tabscribe.transcription import muscriptor_t as muscriptor
 class _Ctx:
     def __init__(self):
         self.messages = []
+        self.fell_back = set()
 
     def progress(self, _stage, _p, msg=""):
         self.messages.append(msg)
@@ -40,6 +41,7 @@ def test_failing_program_falls_back(monkeypatch):
     monkeypatch.setattr(muscriptor, "transcribe", boom)
     assert stages._muscriptor(CTX, Path("x.flac"), "bass", "b") == []
     assert "MuScriptor failed" in CTX.messages[-1]
+    assert CTX.fell_back == {"bass"}
 
 
 def test_a_crash_is_tried_once_more(monkeypatch, tmp_path):
