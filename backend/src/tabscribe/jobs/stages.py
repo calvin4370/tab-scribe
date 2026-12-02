@@ -152,6 +152,29 @@ def _activity(ctx: Ctx, deps: dict, stem: str):
     return stem_activity(ctx.project.path(sep["stems"][stem]), sep["mixDb"])
 
 
+def _muscriptor(ctx: Ctx, stem: Path, part: str, prefix: str) -> list[RawNote]:
+    """Notes from the optional MuScriptor program; empty when missing or failing."""
+    from tabscribe.config import free_gpu
+    from tabscribe.transcription import muscriptor_t as mus
+
+    if not mus.available():
+        return []
+    free_gpu()
+    try:
+        notes = mus.transcribe(stem, mus.GUITAR if part == "guitar" else mus.BASS, prefix)
+        return notes if part == "guitar" or mus.is_bass_line(notes) else []
+    except Exception as e:  # optional tool: fall back to Basic Pitch
+        log.warning("%s", e)
+        ctx.progress(part, 0.5, "MuScriptor failed, using the basic method")
+        return []
+
+
+def _muscriptor_params(_p: Project) -> dict:
+    from tabscribe.transcription import muscriptor_t
+
+    return {"muscriptor": muscriptor_t.available()}
+
+
 def st_guitar(ctx: Ctx, deps: dict) -> dict:
     from tabscribe.audio.stereo import annotate_pan
     from tabscribe.transcription.basic_pitch_t import GUITAR, transcribe
@@ -160,15 +183,18 @@ def st_guitar(ctx: Ctx, deps: dict) -> dict:
     stem = p.path(deps["separate"]["stems"]["guitar"])
     act = _activity(ctx, deps, "guitar")
     notes: list[RawNote] = []
-    width = 0.0
+    width, how = 0.0, "basic-pitch"
     if act.significant:
         from tabscribe.transcription.postprocess import refine_onsets
 
-        notes = refine_onsets(transcribe(stem, GUITAR, "g"), stem)
+        notes = _muscriptor(ctx, stem, "guitar", "g")
+        how = "muscriptor" if notes else "basic-pitch"
+        if not notes:
+            notes = refine_onsets(transcribe(stem, GUITAR, "g"), stem)
         ctx.progress("guitar", 0.7, "measuring stereo position")
         width = annotate_pan(stem, notes)
     notes = _retime(notes, deps["tuning"]["rate"])
-    return _save_notes(p, "guitar", notes, extra={"width": width,
+    return _save_notes(p, "guitar", notes, extra={"width": width, "method": how,
                                                   "significant": act.significant})
 
 
@@ -179,12 +205,16 @@ def st_bass(ctx: Ctx, deps: dict) -> dict:
     p = ctx.project
     act = _activity(ctx, deps, "bass")
     stem = p.path(deps["separate"]["stems"]["bass"])
-    notes = []
+    notes: list[RawNote] = []
+    how = "basic-pitch"
     if act.significant:
-        notes = clean_bass(refine_onsets(transcribe(stem, BASS, "b"), stem, assume_lag=0.03))
-        notes = fix_bass_octaves(notes, stem)
+        notes = refine_onsets(_muscriptor(ctx, stem, "bass", "b"), stem)
+        how = "muscriptor" if notes else "basic-pitch"
+        if not notes:
+            notes = clean_bass(refine_onsets(transcribe(stem, BASS, "b"), stem, assume_lag=0.03))
+            notes = fix_bass_octaves(notes, stem)
     return _save_notes(p, "bass", _retime(notes, deps["tuning"]["rate"]),
-                       extra={"significant": act.significant})
+                       extra={"significant": act.significant, "method": how})
 
 
 def st_drums(ctx: Ctx, deps: dict) -> dict:
@@ -262,6 +292,7 @@ def st_vocals(ctx: Ctx, deps: dict) -> dict:
             notes, how = ymt3.transcribe_vocals(stem), "yourmt3"
         except Exception as e:  # optional tool: fall back to pitch tracking
             log.warning("%s", e)
+            ctx.progress("vocals", 0.7, "YourMT3+ failed, using the basic method")
     if not notes:
         how = "torchcrepe"
         notes = segment_notes(track_f0(stem), boundaries=[w.start for w in words])
@@ -307,7 +338,8 @@ def st_ir(ctx: Ctx, deps: dict) -> dict:
         lyrics=[Syllable.model_validate(s) for s in
                 read_json(p.path("raw", "lyrics.json"))["syllables"]]
         if deps["vocals"].get("lyrics") else None)
-    add("guitar", "guitar", "guitar", "Electric Guitar", 29, "basic-pitch")
+    add("guitar", "guitar", "guitar", "Electric Guitar", 29,
+        deps["guitar"].get("method", "basic-pitch"))
     for name, role in (("keys", "keys"), ("other", "other")):
         inst = deps[name].get("instrument") or {}
         label = inst.get("label", name.title())
@@ -317,7 +349,7 @@ def st_ir(ctx: Ctx, deps: dict) -> dict:
         add(role, stem, name, label, inst.get("gmProgram", 0),
             "piano-transcription" if name == "keys" else "basic-pitch",
             inst.get("confidence", 0.5), inst.get("alternatives"))
-    add("bass", "bass", "bass", "Bass", 33, "basic-pitch")
+    add("bass", "bass", "bass", "Bass", 33, deps["bass"].get("method", "basic-pitch"))
     add("drums", "drums", "drums", "Drums", 0, "adtof")
 
     from tabscribe.analysis.beats import fix_half_speed
@@ -383,8 +415,9 @@ STAGES: list[Stage] = [
           lambda p: {"preset": p.meta.preset}),
     Stage("beats", "Find beats", 5, ["tuning"], st_beats),
     Stage("drums", "Transcribe drums", 1, ["separate"], st_drums),
-    Stage("bass", "Transcribe bass", 5, ["separate"], st_bass),
-    Stage("guitar", "Transcribe guitar", 5, ["separate"], st_guitar),
+    Stage("bass", "Transcribe bass", 8, ["separate"], st_bass, params=_muscriptor_params),
+    Stage("guitar", "Transcribe guitar", 7, ["separate"], st_guitar,
+          params=_muscriptor_params),
     Stage("keys", "Transcribe keys", 4, ["separate"], st_keys),
     Stage("other", "Identify other instruments", 4, ["separate"], st_other),
     Stage("vocals", "Transcribe vocals & lyrics", 2, ["separate"], st_vocals,
