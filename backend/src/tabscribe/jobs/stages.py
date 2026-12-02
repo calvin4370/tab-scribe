@@ -300,16 +300,6 @@ def st_ir(ctx: Ctx, deps: dict) -> dict:
     add("bass", "bass", "bass", "Bass", 33, "basic-pitch")
     add("drums", "drums", "drums", "Drums", 0, "adtof")
 
-    # bass vs guitar register check (fixes bass transcribed an octave too high)
-    from tabscribe.transcription.postprocess import bass_below_guitar
-
-    gtr = [n for t in tracks if t.role == "guitar" for n in t.notes]
-    for i, t in enumerate(tracks):
-        if t.role == "bass":
-            fixed, moved = bass_below_guitar(t.notes, gtr, min_share=0.0)
-            if moved:
-                tracks[i] = t.model_copy(update={"notes": fixed})
-
     if not tracks:
         from tabscribe.errors import UserFacingError
 
@@ -366,12 +356,12 @@ STAGES: list[Stage] = [
           lambda p: {"preset": p.meta.preset}),
     Stage("beats", "Find beats", 4, ["tuning"], st_beats),
     Stage("drums", "Transcribe drums", 1, ["separate"], st_drums),
-    Stage("bass", "Transcribe bass", 4, ["separate"], st_bass),
+    Stage("bass", "Transcribe bass", 5, ["separate"], st_bass),
     Stage("guitar", "Transcribe guitar", 5, ["separate"], st_guitar),
     Stage("keys", "Transcribe keys", 4, ["separate"], st_keys),
     Stage("other", "Identify other instruments", 4, ["separate"], st_other),
     Stage("vocals", "Transcribe vocals & lyrics", 1, ["separate"], st_vocals),
-    Stage("ir", "Assemble score", 3,
+    Stage("ir", "Assemble score", 4,
           ["ingest", "tuning", "separate", "beats", "drums", "bass", "guitar", "keys",
            "other", "vocals"], st_ir),
 ]

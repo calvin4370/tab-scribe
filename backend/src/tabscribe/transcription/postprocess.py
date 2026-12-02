@@ -17,7 +17,7 @@ def clean_bass(notes: list[RawNote], min_conf: float = 0.25, min_dur: float = 0.
     for n in notes:
         if mono and n.onset - mono[-1].onset < window:
             prev = mono[-1]
-            score = lambda x: x.confidence * (x.offset - x.onset) * (1.2 if x.pitch < 52 else 1)  # noqa: E731
+            score = lambda x: x.confidence * (x.offset - x.onset) * (1.2 if x.pitch < 52 else 1)
             if score(n) > score(prev):
                 mono[-1] = n
             continue
@@ -42,11 +42,13 @@ def clean_bass(notes: list[RawNote], min_conf: float = 0.25, min_dur: float = 0.
     return out
 
 
-def fix_bass_octaves(notes: list[RawNote], stem, min_hz: float = 29.0,
-                     ratio: float = 0.3) -> list[RawNote]:
-    """Basic Pitch tends to report very low bass notes (below ~A1) an octave too high
-    because their fundamental is weak in its input range. Check the stem's spectrum one
-    octave below each note and move the note down when the real fundamental is there."""
+def fix_bass_octaves(notes: list[RawNote], stem, threshold: float = 0.4,
+                     lowest: int = 23) -> list[RawNote]:
+    """Move bass notes down an octave when they were reported one octave too high.
+
+    A note written an octave too high leaves half of its overtones unexplained: energy at
+    0.5x, 1.5x, 2.5x and 3.5x the reported pitch. On real songs the ratio of that energy to
+    the energy at 1x-4x is about 0.1 for correct notes and 0.6 for octave errors."""
     import librosa
 
     from tabscribe.audio.io import read_audio
@@ -54,63 +56,29 @@ def fix_bass_octaves(notes: list[RawNote], stem, min_hz: float = 29.0,
     if not notes:
         return notes
     y, sr = read_audio(stem, mono=True, sr=22050)
-    n_fft, hop = 16384, 1024  # ~1.3 Hz bins: resolves 30-60 Hz fundamentals
-    S = np.abs(librosa.stft(y, n_fft=n_fft, hop_length=hop)) ** 2
-    freqs = librosa.fft_frequencies(sr=sr, n_fft=n_fft)
+    n_fft, hop = 16384, 512  # ~1.3 Hz bins: resolves 30-60 Hz fundamentals
+    S = np.abs(librosa.stft(y, n_fft=n_fft, hop_length=hop))
+    bin_hz = sr / n_fft
 
-    def band(f: float, a: int, b: int) -> float:
-        i = int(np.argmin(np.abs(freqs - f)))
-        return float(S[max(0, i - 1):i + 2, a:b].sum())
+    def peak(spec: np.ndarray, f: float) -> float:
+        lo, hi = int(np.ceil(f * 0.97 / bin_hz)), int(np.floor(f * 1.03 / bin_hz))
+        return float(spec[lo:hi + 1].max()) if hi >= lo else 0.0
 
     out = []
     for n in notes:
+        if n.pitch - 12 < lowest:
+            out.append(n)
+            continue
         f0 = 440.0 * 2 ** ((n.pitch - 69) / 12)
-        sub = f0 / 2
-        if sub < min_hz or n.pitch - 12 < 23:  # below B0: not a bass note
-            out.append(n)
-            continue
-        a = int((n.onset + 0.03) * sr / hop)
+        a = int((n.onset + 0.02) * sr / hop)
         b = max(a + 1, int(min(n.offset, n.onset + 0.35) * sr / hop))
-        e_f0, e_sub = band(f0, a, b), band(sub, a, b)
-        if e_f0 > 0 and e_sub > ratio * e_f0:
-            out.append(n.model_copy(update={"pitch": n.pitch - 12}))
-        else:
-            out.append(n)
+        a = min(a, S.shape[1] - 1)
+        spec = S[:, a:b].mean(axis=1)
+        between = sum(peak(spec, f0 * h) for h in (0.5, 1.5, 2.5, 3.5))
+        on_pitch = sum(peak(spec, f0 * h) for h in (1, 2, 3, 4))
+        wrong = on_pitch > 0 and between > threshold * on_pitch
+        out.append(n.model_copy(update={"pitch": n.pitch - 12}) if wrong else n)
     return out
-
-
-def bass_below_guitar(bass: list[RawNote], guitar: list[RawNote], window: float = 0.06,
-                      min_share: float = 0.35, lowest: int = 23) -> tuple[list[RawNote], int]:
-    """Bass lines normally sit an octave (or more) below the guitar's lowest note. When a
-    large share of bass notes come out at or above the simultaneous guitar root, the bass
-    was transcribed an octave too high (weak fundamentals): move those notes down.
-    Returns (notes, number moved)."""
-    if not bass or not guitar:
-        return bass, 0
-    g_on = np.array([n.onset for n in guitar])
-    g_p = np.array([n.pitch for n in guitar])
-    order = np.argsort(g_on)
-    g_on, g_p = g_on[order], g_p[order]
-    flags: list[bool | None] = []
-    for n in bass:
-        lo = np.searchsorted(g_on, n.onset - window)
-        hi = np.searchsorted(g_on, n.onset + window)
-        if hi <= lo:
-            flags.append(None)
-            continue
-        root = int(g_p[lo:hi].min())
-        flags.append(n.pitch >= root - 2 and n.pitch - 12 >= lowest)
-    judged = [f for f in flags if f is not None]
-    if not judged or sum(judged) / len(judged) < min_share:
-        return bass, 0
-    out, moved = [], 0
-    for n, f in zip(bass, flags, strict=True):
-        if f:
-            out.append(n.model_copy(update={"pitch": n.pitch - 12}))
-            moved += 1
-        else:
-            out.append(n)
-    return out, moved
 
 
 def refine_onsets(notes: list[RawNote], stem, before: float = 0.09,
