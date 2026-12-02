@@ -2,7 +2,36 @@
 
 Measured on 2 December 2026 (RTX 4070 Ti), unless a line says otherwise.
 
-**Read this first.** Section 00 is the best guide to new songs: five real songs that were not used to choose any setting. The other sections use songs that settings were tuned on, or older versions of the app.
+**Read this first.** Section 000 is the latest check, on four unseen songs; section 00 is an earlier check on five others. The remaining sections use songs that settings were tuned on, or older versions of the app.
+
+## 000. Four unseen songs (3 December 2026, commit `3025134`)
+
+Same rules as section 00. No setting was changed after seeing these scores. A first run was thrown away unscored because a bug froze the helper models.
+
+| Song | Guitar | Bass | Vocals | Keys |
+|---|---|---|---|---|
+| Imprisoned XII (Ave Mujica) | 0.40 | 0.48 | 0.29 | 0.42 |
+| The Whole Blue World (Ave Mujica) | 0.73 | 0.97 | 0.39 | 0.30 |
+| Distortion!! (Kessoku Band) | 0.62 | 0.92 | 0.74 | no tab |
+| Never forget (Kessoku Band) | 0.71 | 0.95 | 0.74 | no tab |
+| **Average** | **0.61** | **0.83** | **0.54** | **0.36** |
+
+Luck gives about 0.11 for guitar and 0.02 for bass. Drums: kick 0.66–0.98, snare 0.55–0.96, cymbals 0.67–0.92, toms 0.55–0.71.
+
+Imprisoned XII lines up poorly with its tab (local shifts up to 130 ms), so its scores are probably too low: guitar is 0.56 when 100 ms is allowed. The recording may also differ from the tab.
+
+Strings and frets, counted only on notes whose pitch and time match. "Old" uses the same notes with the earlier tuning and bass fret rules:
+
+| | Old | New |
+|---|---|---|
+| Guitar, same string and fret | 0.43 | 0.61 |
+| Bass, same string and fret | 0.57 | 0.62 |
+
+The whole guitar gain comes from The Whole Blue World (0.00 → 0.72, seven-string now detected); the other three did not change. Bass improved on all four. Place in the beat: guitar 0.78, bass 0.94.
+
+Problems seen:
+- Two guitars: good on Distortion!! (97% and 90% on the right guitar) and Never forget (90% and 73%), but The Whole Blue World was not split. Imprisoned XII has too few rhythm-only notes to judge (24); half of its lead notes went to rhythm.
+- The Whole Blue World: one of the two guitars is tuned to 7-string Drop A; the app uses 7-string B for both. Imprisoned XII: the bass has five strings; the app says four.
 
 ## 00. Five unseen songs, with and without MuScriptor
 
@@ -20,7 +49,7 @@ Scores run from 0 to 1. A note counts if its pitch is exact and it starts within
 Matching notes by luck gives about 0.08 for guitar and 0.07 for bass. Low 7-string notes: 0.02 → 0.69 (Crucifix X) and 0.00 → 0.71 (Symbol I). Drums: kick 0.83–1.00, snare 0.86–0.96, cymbals 0.60–0.90, toms 0.34–0.81.
 
 Problems seen:
-- Tempo is doubled on Crucifix X (207 instead of 103) and Symbol I (235 instead of 118). The tempo fixes added in section 0 caused both: the half-speed rule on Crucifix X, the flipping-speed rule on Symbol I. The notes are still right, but the bars are half as long as in the tabs. The app's halve button can be used until this is fixed.
+- Tempo is doubled on Crucifix X (207 instead of 103) and Symbol I (235 instead of 118). The tempo fixes added in section 0 caused both: the half-speed rule on Crucifix X, the flipping-speed rule on Symbol I. The notes are still right, but the bars are half as long as in the tabs. Fixed since, in `f234031`.
 - Guitar tuning is wrong on three of five songs: Crucifix X and one part each of Symbol I and Raven Sky. Bass tuning is wrong on Raven Sky and "constellation".
 - On Crucifix X about 80% of notes land on the other guitar than in the tab. The tab does not label lead and rhythm, so the two may simply be swapped.
 - The scores count notes only. They do not check strings, frets, rhythm notation or which guitar a note is on.
