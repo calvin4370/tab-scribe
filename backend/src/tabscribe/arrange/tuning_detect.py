@@ -69,7 +69,10 @@ def _score(events, tuning, capo, prefs, polyphonic, prior, all_pitches,
     p_low = int(round(float(np.percentile(pitches, 1))))
     score = res.total_cost / n + 2.0 * res.dropped / n + prior
     # notes the tuning cannot reach at all
-    score += 8.0 * float(np.mean(pitches < lowest_open))
+    unreachable = float(np.mean(pitches < lowest_open))
+    score += 8.0 * unreachable
+    if standard_low < 35:  # bass: more than 1% unplayable notes is strong evidence
+        score += 92.0 * max(0.0, unreachable - 0.01)
     # tuning lower than the music needs: no reason to tune down
     if p_low >= standard_low and tuning[0] < standard_low:
         score += 1.5
