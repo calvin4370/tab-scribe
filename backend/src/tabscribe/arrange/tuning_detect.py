@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from tabscribe.arrange.fretting import W, W_BASS, assign_frets
+from tabscribe.arrange.fretting import W, W_BASS_TUNING, assign_frets
 from tabscribe.project.settings import FretPrefs
 
 # name -> (tuning low..high, prior penalty). Rock/metal friendly: drop tunings are common.
@@ -83,7 +83,7 @@ def _score(events, tuning, capo, prefs, polyphonic, prior, all_pitches,
     otherwise; among tunings that reach the low notes, prefer comfortable fingerings
     (e.g. one-finger power chords in drop tunings) and common tunings."""
     res = assign_frets(events, tuning, capo, prefs, polyphonic,
-                       weights=W_BASS if standard_low < 35 else W)
+                       weights=W_BASS_TUNING if standard_low < 35 else W)
     n = max(1, len(events))
     lowest_open = tuning[0] + capo
     pitches = np.asarray(all_pitches) if all_pitches else np.array([lowest_open])

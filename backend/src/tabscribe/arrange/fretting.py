@@ -23,8 +23,10 @@ W = {  # tuned on GuitarSet (360 recordings, 6 players): 72% same string as the 
     "move": 10.0,         # per fret of hand-position shift (scaled down across rests)
     "string_jump": 2.0,   # per string of average string movement
 }
-# Bass lines sit low on the neck and use open strings freely.
-W_BASS = {**W, "height": 0.15, "open_single": 0.5, "move": 2.0}
+# Bass players use open strings freely; checked against ten real bass tabs.
+W_BASS = {**W, "height": 0.08, "open_single": -1.0, "move": 4.0}
+# Guessing the tuning keeps its own weights: its other limits were set with these.
+W_BASS_TUNING = {**W, "height": 0.15, "open_single": 0.5, "move": 2.0}
 
 
 
