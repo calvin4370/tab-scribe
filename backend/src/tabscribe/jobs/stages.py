@@ -361,7 +361,7 @@ def _save_notes(p: Project, name: str, notes: list[RawNote], extra: dict | None 
 STAGES: list[Stage] = [
     Stage("ingest", "Get audio", 1, [], st_ingest,
           lambda p: {"src": p.meta.source.model_dump()}),
-    Stage("tuning", "Check tuning", 1, ["ingest"], st_tuning),
+    Stage("tuning", "Check tuning", 2, ["ingest"], st_tuning),
     Stage("separate", "Separate instruments", 1, ["tuning"], st_separate,
           lambda p: {"preset": p.meta.preset}),
     Stage("beats", "Find beats", 4, ["tuning"], st_beats),

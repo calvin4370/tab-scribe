@@ -42,6 +42,19 @@ def _get_model():
     return _model
 
 
+def note_activation(y: np.ndarray, sr: int) -> np.ndarray:
+    """Raw note strength (frames x 88 pitches) for a short mono clip."""
+    import tempfile
+
+    import soundfile as sf
+    from basic_pitch.inference import run_inference
+
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "clip.wav"
+        sf.write(f, y, sr)
+        return run_inference(str(f), _get_model())["note"]
+
+
 def transcribe(audio: Path, params: BPParams, id_prefix: str) -> list[RawNote]:
     from basic_pitch.inference import predict
 
