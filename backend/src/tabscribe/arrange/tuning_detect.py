@@ -43,6 +43,27 @@ class TuningGuess:
     scores: dict[str, float]
 
 
+def band_tuning(guitars: list[TuningGuess], pitches: list[list[int]],
+                bass_pitches: list[int], min_share: float = 0.02) -> TuningGuess | None:
+    """Seven-string tuning for every guitar part of a song, or None to tune each separately.
+
+    Seven-strings are needed when the lowest part says so, or when the bass regularly plays
+    more than an octave below a drop-tuned guitar: the guitar notes alone can't tell the two
+    apart. (Sharing six-string drop tunings spreads wrong guesses to the other guitar.)"""
+    if not guitars:
+        return None
+    low = [float(np.percentile(p, 1)) if len(p) else 127.0 for p in pitches]
+    best = guitars[int(np.argmin(low))]
+    if len(best.tuning) == 7:
+        return best
+    bottom = best.tuning[0]
+    deep = sum(p < bottom - 12 for p in bass_pitches)
+    if bottom < 40 and deep and deep >= min_share * len(bass_pitches):
+        name = "7-string B Standard"
+        return TuningGuess(name, GUITAR_TUNINGS[name][0], 0, 0.5, best.scores)
+    return None
+
+
 def _subsample(events: list[tuple[float, list[int]]]) -> list[tuple[float, list[int]]]:
     if len(events) <= MAX_EVENTS:
         return events

@@ -15,7 +15,13 @@ from tabscribe.arrange.fretting import W_BASS, assign_frets
 from tabscribe.arrange.guitar_roles import split_roles
 from tabscribe.arrange.keys_strings import VIRTUAL_TUNING, assign_strings
 from tabscribe.arrange.techniques import connect_notes, note_techniques
-from tabscribe.arrange.tuning_detect import BASS_TUNINGS, GUITAR_TUNINGS, detect_tuning
+from tabscribe.arrange.tuning_detect import (
+    BASS_TUNINGS,
+    GUITAR_TUNINGS,
+    TuningGuess,
+    band_tuning,
+    detect_tuning,
+)
 from tabscribe.notation.grid import Grid, build_grid, measure_headers
 from tabscribe.notation.layout import LEvent, layout
 from tabscribe.notation.quantize import Quantized, quantize_cached
@@ -141,6 +147,34 @@ def _ts(settings: Settings, track_id: str) -> TrackSettings:
     return settings.track(track_id.split(":")[0])
 
 
+def _seven_string_tuning(tracks: list[RawTrack], settings: Settings, grid: Grid, prior,
+                          swing: bool) -> TuningGuess | None:
+    """Seven-string tuning for the guitar parts whose tuning the user did not set, if needed."""
+    guesses, pitches, bass = [], [], []
+    for t in tracks:
+        if t.role not in FRETTED or t.id.endswith(COPY_SUFFIX):
+            continue
+        low = [n.pitch + settings.transpose for n in t.notes]
+        if t.role == "bass":
+            bass += low
+            continue
+        ts = _ts(settings, t.id)
+        if ts.tuning:
+            continue
+        q = quantize_cached(grid, _transposed(t.notes, settings.transpose), polyphonic=True,
+                            max_subdivision=settings.maxSubdivision, prior=prior, swing=swing)
+        guesses.append(detect_tuning([(float(grid.time_at(e.tick)), e.pitches)
+                                      for e in q.events], prefs=ts.fret))
+        pitches.append(low)
+    return band_tuning(guesses, pitches, bass)
+
+
+def _transposed(notes, semitones: int):
+    if not semitones:
+        return notes
+    return [n.model_copy(update={"pitch": n.pitch + semitones}) for n in notes]
+
+
 def arrange(ir: ScoreIR, settings: Settings) -> ArrangeResult:
     grid = build_grid(ir.grid, max(ir.source.durationSec, 1.0), settings.gridOps)
     headers = measure_headers(grid, settings.tempoMode)
@@ -166,6 +200,8 @@ def arrange(ir: ScoreIR, settings: Settings) -> ArrangeResult:
     detected.keyConfidence = kconf
     detected.timeSig = headers[0].timeSig if headers else (4, 4)
 
+    shared = _seven_string_tuning(tracks, settings, grid, prior, swing)
+
     n_tracks: list[NTrack] = []
     infos: list[TrackInfo] = []
     lyrics_track_id = None
@@ -183,8 +219,8 @@ def arrange(ir: ScoreIR, settings: Settings) -> ArrangeResult:
                          role=role, instrument=t.instrument.label,
                          confidence=t.instrument.confidence, stem=t.stem)
         notes = t.notes
-        if role != "drums" and settings.transpose:
-            notes = [n.model_copy(update={"pitch": n.pitch + settings.transpose}) for n in notes]
+        if role != "drums":
+            notes = _transposed(notes, settings.transpose)
 
         events2: list[LEvent] | None = None  # second voice (drum kick / keys left hand)
         if role == "drums":
@@ -218,8 +254,9 @@ def arrange(ir: ScoreIR, settings: Settings) -> ArrangeResult:
             else:
                 # Capo is never guessed: band music (rock, metal, J-rock) almost never uses
                 # one and a wrong guess makes the tab unreadable. Users set it manually.
-                guess = detect_tuning(ev_in, bass=is_bass, try_capo=False,
-                                      prefs=ts.fret, polyphonic=not is_bass)
+                guess = shared if shared and not is_bass else detect_tuning(
+                    ev_in, bass=is_bass, try_capo=False, prefs=ts.fret,
+                    polyphonic=not is_bass)
                 tuning, capo_guess = guess.tuning, guess.capo
                 info.tuningName, info.tuningConfidence = guess.name, guess.confidence
             capo = ts.capo if ts.capo is not None else capo_guess
