@@ -115,6 +115,10 @@ def split_roles(notes: list[RawNote], measure_bounds: list[tuple[float, float, i
         if len(lead) >= min_lead_share * len(notes) and rhythm:
             return RoleSplit(rhythm, lead, path, False)
 
+    stereo = _pitch_pan_split(notes)
+    if stereo is not None and len(stereo[1]) >= min_lead_share * len(notes):
+        return RoleSplit(*stereo, path, False)
+
     rhythm, lead = [], []
     for label, ms in zip(path, by_measure, strict=True):
         if label in ("R", "N"):
@@ -136,6 +140,46 @@ def split_roles(notes: list[RawNote], measure_bounds: list[tuple[float, float, i
     if single:
         return RoleSplit(list(notes), [], path, True)
     return RoleSplit(rhythm, lead, path, False)
+
+
+def _two_means(x: np.ndarray) -> tuple[float, float]:
+    a, b = float(np.percentile(x, 25)), float(np.percentile(x, 75))
+    for _ in range(30):
+        low = np.abs(x - a) <= np.abs(x - b)
+        if low.all() or not low.any():
+            break
+        a, b = float(x[low].mean()), float(x[~low].mean())
+    return a, b
+
+
+def _pitch_pan_split(notes: list[RawNote], min_spread: float = 0.12, min_gap: float = 12.0,
+                     min_notes: int = 200):
+    """Two guitars in a stereo recording: split by pitch, helped by stereo position.
+
+    Only used when the guitar sound is spread across the stereo field and the notes fall
+    into two registers about an octave apart. Returns (rhythm, lead) or None."""
+    with_pan = [n for n in notes if n.pan is not None]
+    if len(with_pan) < min_notes:
+        return None
+    pitch = np.array([n.pitch for n in with_pan], dtype=float)
+    pan = np.array([n.pan for n in with_pan], dtype=float)
+    spread = float(np.std(pan))
+    lo, hi = _two_means(pitch)
+    if spread < min_spread or hi - lo < min_gap:
+        return None
+    left, right = _two_means(pan)
+    side = float(np.sign(np.corrcoef(pitch, pan)[0, 1]))  # where the higher notes sit
+    weight = 2 * min(1.0, spread / 0.3)
+
+    def score(n: RawNote) -> float:
+        z = (n.pitch - (lo + hi) / 2) / 12
+        return z + (weight * side * (n.pan - (left + right) / 2) if n.pan is not None else 0)
+
+    rhythm, lead = [], []
+    for c in _clusters(notes):
+        for n in c:
+            (lead if score(n) > 0 else rhythm).append(n)
+    return (rhythm, lead) if rhythm else None
 
 
 def _body_top(pitches: list[int], gap: int = 7) -> int:
