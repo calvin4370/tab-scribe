@@ -30,11 +30,31 @@ def test_exit_code_and_error_text(tmp_path):
 
 
 def test_timeout_stops_the_helper(tmp_path):
-    f = _helper(tmp_path, "import time\ntime.sleep(60)\n")
+    pid = tmp_path / "pid"
+    f = _helper(tmp_path, f"""
+        import os, time
+        open({str(pid)!r}, "w").write(str(os.getpid()))
+        time.sleep(60)
+    """)
     t0 = time.time()
     with pytest.raises(subprocess.TimeoutExpired):
         hp.run_helper([sys.executable, str(f)], dict(os.environ), 1.5)
     assert time.time() - t0 < 20
+    for _ in range(50):
+        if not psutil.pid_exists(int(pid.read_text())):
+            return
+        time.sleep(0.1)
+    raise AssertionError("the helper kept running")
+
+
+def test_watching_the_app_does_not_freeze_imports(tmp_path):
+    # reading stdin in a thread froze numpy and torch while they loaded
+    f = _helper(tmp_path, """
+        import numpy
+        import torch
+    """)
+    code, err = hp.run_helper([sys.executable, str(f)], dict(os.environ), 90)
+    assert code == 0, err
 
 
 def test_helper_stops_when_the_app_dies(tmp_path):
