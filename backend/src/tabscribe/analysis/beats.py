@@ -85,10 +85,68 @@ def steady_unstable(beats: np.ndarray, window: int = 8, max_cv: float = 0.06,
     return out
 
 
+def split_slow(beats: np.ndarray, min_share: float = 0.15) -> np.ndarray:
+    """When the tracker switches between a tempo and half of it, use the faster one
+    throughout: put a beat in the middle of every interval that is twice the fast one."""
+    if len(beats) < 16:
+        return beats
+    iv = np.diff(beats)
+    fast = float(np.percentile(iv, 20))
+    is_fast = np.abs(iv / fast - 1) < 0.15
+    is_slow = np.abs(iv / fast - 2) < 0.3
+    if is_fast.mean() < min_share or is_slow.mean() < min_share:
+        return beats
+    mids = beats[:-1][is_slow] + iv[is_slow] / 2
+    return np.sort(np.r_[beats, mids])
+
+
+def split_long_bars(beats: np.ndarray, downbeats: np.ndarray, tol: float = 0.07) -> np.ndarray:
+    """Add a bar line halfway through bars of six or more beats with an even count."""
+    if not len(downbeats):
+        return downbeats
+    idx = [i for i, t in enumerate(beats) if np.min(np.abs(downbeats - t)) < tol]
+    extra = [beats[(a + b) // 2] for a, b in zip(idx, idx[1:], strict=False)
+             if b - a in (6, 8)]
+    return np.sort(np.r_[downbeats, extra])
+
+
+def off_grid_share(grid: RawGrid, onsets: np.ndarray, tol: float = 0.1) -> float:
+    """Share of hits that fall on neither a beat nor the middle between two beats, but
+    around the quarter points. Right tempo: ~0.17; half speed: ~0.37 (real rock songs)."""
+    t = np.array([b.t for b in grid.beats])
+    if len(t) < 2 or not len(onsets):
+        return 0.0
+    j = np.searchsorted(t, onsets) - 1
+    ok = (j >= 0) & (j < len(t) - 1)
+    if not ok.any():
+        return 0.0
+    f = (onsets[ok] - t[j[ok]]) / (t[j[ok] + 1] - t[j[ok]])
+    return float(((np.abs(f - 0.25) < tol) | (np.abs(f - 0.75) < tol)).mean())
+
+
+def fix_half_speed(grid: RawGrid, onsets: np.ndarray, max_bpm: float = 110.0,
+                   max_share: float = 0.28, min_hits: int = 100) -> RawGrid:
+    """Double the tempo when the beat grid is too coarse for the drum and bass hits."""
+    if grid.bpmEstimate >= max_bpm or len(onsets) < min_hits:
+        return grid
+    if off_grid_share(grid, onsets) <= max_share:
+        return grid
+    t = np.array([b.t for b in grid.beats])
+    beats = np.sort(np.r_[t, (t[:-1] + t[1:]) / 2])
+    down = split_long_bars(beats, np.array([b.t for b in grid.beats if b.isDownbeat]))
+    out = [Beat(t=float(x), isDownbeat=bool(len(down) and np.min(np.abs(down - x)) < 1e-6))
+           for x in beats]
+    return RawGrid(beats=out, bpmEstimate=grid.bpmEstimate * 2, confidence=grid.confidence)
+
+
 def to_grid(beats: np.ndarray, downbeats: np.ndarray, tol: float = 0.07) -> RawGrid:
     """Mark beats that coincide with a downbeat; estimate tempo and a confidence based on
     how regular the beat intervals are."""
-    beats = steady_unstable(fill_gaps(drop_doubled(np.sort(beats))))
+    beats = np.sort(beats)
+    faster = split_slow(beats)
+    if len(faster) > len(beats):
+        beats, downbeats = faster, split_long_bars(faster, downbeats, tol)
+    beats = steady_unstable(fill_gaps(drop_doubled(beats)))
     out = []
     for t in beats:
         is_db = bool(len(downbeats) and np.min(np.abs(downbeats - t)) < tol)

@@ -15,6 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
 
 from tabscribe.audio.io import duration_sec, read_audio, read_json, rms_db, to_flac, write_json
 from tabscribe.project.ir import (
@@ -300,6 +301,13 @@ def st_ir(ctx: Ctx, deps: dict) -> dict:
     add("bass", "bass", "bass", "Bass", 33, "basic-pitch")
     add("drums", "drums", "drums", "Drums", 0, "adtof")
 
+    from tabscribe.analysis.beats import fix_half_speed
+
+    hits = [n.onset for t in tracks for n in t.notes
+            if t.role == "bass" or (t.role == "drums" and n.drumClass in
+                                    ("kick", "snare", "hihat"))]
+    grid = fix_half_speed(grid, np.array(hits))
+
     if not tracks:
         from tabscribe.errors import UserFacingError
 
@@ -354,14 +362,14 @@ STAGES: list[Stage] = [
     Stage("tuning", "Check tuning", 2, ["ingest"], st_tuning),
     Stage("separate", "Separate instruments", 1, ["tuning"], st_separate,
           lambda p: {"preset": p.meta.preset}),
-    Stage("beats", "Find beats", 4, ["tuning"], st_beats),
+    Stage("beats", "Find beats", 5, ["tuning"], st_beats),
     Stage("drums", "Transcribe drums", 1, ["separate"], st_drums),
     Stage("bass", "Transcribe bass", 5, ["separate"], st_bass),
     Stage("guitar", "Transcribe guitar", 5, ["separate"], st_guitar),
     Stage("keys", "Transcribe keys", 4, ["separate"], st_keys),
     Stage("other", "Identify other instruments", 4, ["separate"], st_other),
     Stage("vocals", "Transcribe vocals & lyrics", 1, ["separate"], st_vocals),
-    Stage("ir", "Assemble score", 4,
+    Stage("ir", "Assemble score", 5,
           ["ingest", "tuning", "separate", "beats", "drums", "bass", "guitar", "keys",
            "other", "vocals"], st_ir),
 ]
