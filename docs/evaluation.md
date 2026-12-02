@@ -2,9 +2,36 @@
 
 Measured on 2 December 2026 (RTX 4070 Ti), unless a line says otherwise.
 
-**Read this first.** Section 0 is the best guide to new songs: four real songs that were not used to choose any setting in this round of changes. Sections 1 to 3 use songs the settings were tuned on, so they look better than real use.
+**Read this first.** Section 00 is the best guide to new songs: five real songs that were not used to choose any setting. The other sections use songs that settings were tuned on, or older versions of the app.
 
-## 0. Real songs, scored against full-band tabs
+## 00. Five unseen songs, with and without MuScriptor
+
+Scores run from 0 to 1. A note counts if its pitch is exact and it starts within 50 ms. Both columns use the same code (commit `3cc6688`); only MuScriptor is switched off or on. Vocals use YourMT3+ in both. No setting was changed after seeing these scores.
+
+| Song | Guitar | Bass | Vocals | Keys |
+|---|---|---|---|---|
+| Raven Sky (Ado) | 0.32 → 0.53 | 0.60 → 0.87 | 0.66 | 0.56 |
+| Crucifix X (Ave Mujica) | 0.25 → 0.67 | 0.35 → 0.73 | 0.61 | 0.53 |
+| Symbol I △ (Ave Mujica) | 0.28 → 0.51 | 0.18 → 0.62 | 0.50 | 0.57 |
+| Seishun Complex (Kessoku Band) | 0.50 → 0.75 | 0.70 → 0.90 | 0.59 | no tab |
+| If I could be a constellation (Kessoku Band) | 0.54 → 0.68 | 0.63 → 0.89 | 0.67 | no tab |
+| **Average** | **0.38 → 0.63** | **0.49 → 0.80** | **0.61** | **0.56** |
+
+Matching notes by luck gives about 0.08 for guitar and 0.07 for bass. Low 7-string notes: 0.02 → 0.69 (Crucifix X) and 0.00 → 0.71 (Symbol I). Drums: kick 0.83–1.00, snare 0.86–0.96, cymbals 0.60–0.90, toms 0.34–0.81.
+
+Problems seen:
+- Tempo is doubled on Crucifix X (207 instead of 103) and Symbol I (235 instead of 118). The tempo fixes added in section 0 caused both: the half-speed rule on Crucifix X, the flipping-speed rule on Symbol I. The notes are still right, but the bars are half as long as in the tabs. The app's halve button can be used until this is fixed.
+- Guitar tuning is wrong on three of five songs: Crucifix X and one part each of Symbol I and Raven Sky. Bass tuning is wrong on Raven Sky and "constellation".
+- On Crucifix X about 80% of notes land on the other guitar than in the tab. The tab does not label lead and rhythm, so the two may simply be swapped.
+- The scores count notes only. They do not check strings, frets, rhythm notation or which guitar a note is on.
+
+MuScriptor details:
+- It is used for guitar and bass only. On the practice songs it was worse for vocals (0.57 against 0.66) and keys (0.04 against 0.63), and mixed for drums.
+- It adds about 1 to 1.5 minutes per song. It crashed once without a message in about 17 songs; the app now tries twice and then uses Basic Pitch, with a message.
+- When many bass notes start together, the bass stem probably holds another instrument, so the app uses Basic Pitch.
+- Model terms: CC BY-NC 4.0 plus extra conditions, which each user accepts on Hugging Face. `setup-muscriptor.ps1` has not been tried on a clean PC.
+
+## 0. Earlier round, before MuScriptor (commit `0650ca0`)
 
 Scores run from 0 to 1. A note counts if its pitch is exact and it starts within 50 ms. "Old" is commit `16df187`, "new" is `0650ca0`.
 
@@ -44,12 +71,14 @@ How it is scored: tabs are lined up with the audio without using the app's notes
 
 | Song | Beats | Drums | Bass | Guitar |
 |---|---|---|---|---|
-| Rock, two guitars | 0.99 | 0.99 | 0.94 | 0.66 |
-| Pop | 0.99 | 1.00 | 0.90 | 0.55 |
-| Drop D metal | 0.99 | 0.99 | 0.91 | 0.55 |
-| Blues shuffle | 0.98 | 0.92 | 0.55 | 0.54 |
+| Rock, two guitars | 0.99 | 0.99 | 0.97 | 0.85 |
+| Pop | 0.99 | 1.00 | 0.93 | 0.97 |
+| Drop D metal | 0.99 | 0.99 | 0.97 | 0.55 |
+| Blues shuffle | 0.98 | 0.92 | 0.55 | 0.71 |
 
-Tuning and the lead/rhythm split were correct on all four. On the rock song, 91% of the transcribed guitar notes landed on the right part.
+These are with MuScriptor. It found nothing in the separated Drop D guitar, and the shuffle bass stem held guitar, so those two parts use Basic Pitch.
+
+Tuning and the lead/rhythm split were correct on all four. On the rock song, 92% of the transcribed guitar notes landed on the right part.
 
 Limits of these songs:
 - The code and the songs were developed together.
@@ -58,7 +87,7 @@ Limits of these songs:
 - The lead/rhythm split was tested on only one mixed-audio case (guitars panned left and right).
 - `eval/baseline-quality.json` still holds scores from 1 December, 20:23. The check allows drops of up to 0.05.
 
-Plan targets: bass 0.75 is met on 3 of 4 songs; guitar 0.60 on 1 of 4.
+Plan targets: bass 0.75 is met on 3 of 4 songs; guitar 0.60 on 3 of 4.
 
 ## 2. GuitarSet (real solo guitar)
 
@@ -102,7 +131,7 @@ A rough guide only. Nobody has checked that the tab matches the video, settings 
 
 ## 5. Robustness
 
-After the changes in section 0, all 136 unit and API tests and the four computer-made songs passed. The slow edge-case-audio, MuseScore/alphaTab and desktop tests were not rerun. The tests cover silence, damaged files, very short clips, unusual formats, Japanese paths, tempo changes, cancelling, a crashing worker, invalid edits and random edits.
+After the changes in section 00, all 142 unit and API tests and the four computer-made songs passed. The slow edge-case-audio, MuseScore/alphaTab and desktop tests were not rerun. The tests cover silence, damaged files, very short clips, unusual formats, Japanese paths, tempo changes, cancelling, a crashing worker, invalid edits and random edits.
 
 Edit times on a 5-minute, 7-track song: capo 0.45 s; transpose, tempo and nudge 1.1–1.2 s (target: under 1 s).
 
