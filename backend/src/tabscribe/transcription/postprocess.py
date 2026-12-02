@@ -116,12 +116,14 @@ def bass_below_guitar(bass: list[RawNote], guitar: list[RawNote], window: float 
 def refine_onsets(notes: list[RawNote], stem, before: float = 0.09,
                   after: float = 0.02, min_lag: float = 0.015,
                   assume_lag: float | None = None) -> list[RawNote]:
-    """Snap note onsets to the attack transients in the stem, when they lag.
+    """Correct note onsets that lag behind the attacks in the stem.
 
     Frame-based transcribers report onsets late on soft-attack or heavily processed sounds
     (~30-50 ms on distorted guitar and separated bass) but are on time for clean, sharp
     attacks. We measure the typical lag first and only re-anchor when it is systematic
-    (median > min_lag). Onsets end up at the start of the attack, the same convention as
+    (median > min_lag). All notes then move by that same lag: snapping each note to its
+    own transient scores higher on distorted guitar but scatters notes on clean guitar.
+    With `assume_lag` (separated bass) each note does snap. Onsets end up at the start of the attack, the same convention as
     the drum transcriber and beat tracker, so notes quantize consistently against the grid.
     (Datasets labelled at the pitch onset, like GuitarSet, sit ~20 ms later.)
     """
@@ -155,12 +157,16 @@ def refine_onsets(notes: list[RawNote], stem, before: float = 0.09,
         lag = float(np.median(lags)) if lags else 0.0
         if lag < min_lag:
             return notes
+        return [_with_onset(n, max(0.0, n.onset - lag)) for n in notes]
     targets = [nearest(n.onset - lag) for n in notes]
     out = []
     for n, t in zip(notes, targets, strict=True):
         if t is not None and t < n.offset - 0.02:
-            n = n.model_copy(update={"onset": t,
-                                     "bends": [b.model_copy(update={"t": max(b.t, t)})
-                                               for b in n.bends]})
+            n = _with_onset(n, t)
         out.append(n)
     return out
+
+
+def _with_onset(n: RawNote, t: float) -> RawNote:
+    return n.model_copy(update={"onset": t, "bends": [b.model_copy(update={"t": max(b.t, t)})
+                                                      for b in n.bends]})

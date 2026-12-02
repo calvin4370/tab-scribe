@@ -140,7 +140,12 @@ export class Backend extends EventEmitter {
 
   private kill(): void {
     const p = this.proc
-    if (p?.pid) treeKill(p.pid, 'SIGKILL')
+    if (p?.pid) {
+      // only our own backend and its children, and without flashing a console window
+      if (process.platform === 'win32') {
+        spawn('taskkill', ['/pid', String(p.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
+      } else treeKill(p.pid, 'SIGKILL')
+    }
     this.proc = null
   }
 

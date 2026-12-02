@@ -1,9 +1,10 @@
 // End-to-end test of the desktop app (drives the real Electron window over CDP).
+// Runs invisibly and muted. If any window becomes visible the test stops at once.
 //   npm run build && npm run test:e2e
 // Starts the app on an empty, temporary projects folder, transcribes a generated clip,
 // edits the result, plays it, opens the export dialog, and checks that quitting stops the
 // backend. Fails on any uncaught error in the renderer.
-import { spawn, execFileSync } from 'node:child_process'
+import { spawn, execFile, execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -22,14 +23,36 @@ function log(msg) {
   console.log(`[e2e] ${msg}`)
 }
 
-execFileSync(PY, ['-m', 'tabscribe.doctor', '--make-wav', wav], { cwd: join(REPO, 'backend') })
+execFileSync(PY, ['-m', 'tabscribe.doctor', '--make-wav', wav], { cwd: join(REPO, 'backend'), windowsHide: true })
 
 const electron = join(APP, 'node_modules', 'electron', 'dist', 'electron.exe')
-const proc = spawn(electron, ['.', `--remote-debugging-port=${PORT}`], {
+const proc = spawn(electron, ['.', `--remote-debugging-port=${PORT}`,
+  '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows',
+  '--disable-renderer-backgrounding', '--mute-audio'], {
   cwd: APP,
-  env: { ...process.env, TABSCRIBE_PROJECTS: join(work, 'projects'), ELECTRON_ENABLE_LOGGING: '0' },
-  stdio: 'ignore'
+  env: { ...process.env, TABSCRIBE_PROJECTS: join(work, 'projects'), ELECTRON_ENABLE_LOGGING: '0',
+    TABSCRIBE_HIDDEN_TEST_PROFILE: join(work, 'profile') },
+  stdio: 'ignore',
+  windowsHide: true
 })
+
+// Safety check: a process with a visible main window has a non-zero MainWindowHandle.
+let sawWindow = false
+let checks = 0
+const watcher = setInterval(() => {
+  execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command',
+    `$ids = @(${proc.pid}) + @(Get-CimInstance Win32_Process -Filter "ParentProcessId=${proc.pid}" | ForEach-Object ProcessId); ` +
+    `@(Get-Process -Id $ids -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }).Count`],
+  { windowsHide: true }, (err, out) => {
+    if (err) return
+    checks++
+    if (parseInt(out, 10) > 0 && !sawWindow) {
+      sawWindow = true
+      console.error('[e2e] STOP: a window became visible')
+      proc.kill()
+    }
+  })
+}, 3000)
 
 class Page {
   static async connect() {
@@ -84,6 +107,7 @@ class Page {
   async waitFor(expr, timeoutMs = 60_000) {
     const t0 = Date.now()
     while (Date.now() - t0 < timeoutMs) {
+      if (sawWindow) throw new Error('a window became visible')
       const v = await this.eval(expr)
       if (v) return v
       await sleep(300)
@@ -187,9 +211,15 @@ try {
 } finally {
   step = 'shutdown'
   const info = page ? await page.eval(`window.tabscribe.backendInfo()`).catch(() => null) : null
-  page?.ws.close()
-  proc.kill()
+  // quit the way a user would, then make sure
+  if (page) page.eval('window.close()').catch(() => null)
   await sleep(4000)
+  page?.ws.close()
+  clearInterval(watcher)
+  if (proc.exitCode === null) proc.kill()
+  await sleep(3000)
+  log(`visibility checks: ${checks}, visible windows: ${sawWindow ? 'YES' : 'none'}`)
+  if (sawWindow || checks === 0) process.exitCode = 1
   if (info?.baseUrl) {
     const alive = await fetch(info.baseUrl + '/health').then(() => true).catch(() => false)
     if (alive) {
@@ -197,5 +227,9 @@ try {
       process.exitCode = 1
     } else log('backend stopped with the app')
   }
-  rmSync(work, { recursive: true, force: true })
+  try {
+    rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 })
+  } catch {
+    /* leftover temp files are harmless */
+  }
 }

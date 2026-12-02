@@ -6,6 +6,15 @@ import { Backend } from './backend'
 
 // The app runs from the repository: app/ lives next to backend/.
 const repoRoot = resolve(app.getAppPath(), '..')
+// Automated tests run the app invisibly and silently: drawn off-screen, never shown or
+// focused, muted, and with its own profile so it cannot touch a copy the user has open.
+const testProfile = process.env.TABSCRIBE_HIDDEN_TEST_PROFILE
+const hiddenTest = !!testProfile
+if (testProfile) {
+  app.setPath('userData', testProfile)
+  app.commandLine.appendSwitch('mute-audio')
+}
+
 let backend: Backend
 let win: BrowserWindow | null = null
 
@@ -34,13 +43,19 @@ function createWindow(): void {
     backgroundColor: '#111318',
     title: 'Tab Scribe',
     autoHideMenuBar: true,
+    show: !hiddenTest,
+    focusable: !hiddenTest,
+    skipTaskbar: hiddenTest,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       sandbox: true,
-      autoplayPolicy: 'no-user-gesture-required'
+      autoplayPolicy: 'no-user-gesture-required',
+      offscreen: hiddenTest,
+      backgroundThrottling: !hiddenTest
     }
   })
+  if (hiddenTest) win.webContents.setAudioMuted(true)
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https://')) shell.openExternal(url)
     return { action: 'deny' }
@@ -56,7 +71,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', () => {
-    if (win) {
+    if (win && !hiddenTest) {
       if (win.isMinimized()) win.restore()
       win.focus()
     }
