@@ -6,7 +6,6 @@ A desktop app that turns a song, from a YouTube link or an audio file, into a mu
 2. **Identifies** what is in the keys and "other" stems (for example piano, organ, synth, strings or sax) with an audio-tagging model.
 3. **Splits** guitar into lead and rhythm tracks when two parts really play at the same time.
 4. **Transcribes** every part:
-   - guitar and bass: Basic Pitch
    - drums: ADTOF
    - keys: a high-resolution piano model
    - guitar and bass: MuScriptor if installed (`scripts\setup-muscriptor.ps1`), otherwise Basic Pitch
