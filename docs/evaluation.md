@@ -38,7 +38,7 @@ The whole guitar gain comes from The Whole Blue World (0.00 → 0.72, seven-stri
 | GuitarSet (360 recordings, not used to choose) | 0.72 | 0.75 |
 | GuitarSet chords / solos | 0.78 / 0.57 | 0.81 / 0.56 |
 
-Eight of the ten songs improved (three of them by 2 or 3 points); SALAD BOWL (0.62 to 0.59) and Ave Mujica (0.65 to 0.64) got slightly worse. Raven Sky improved on strings but not on frets (0.15 to 0.08), because its tuning is wrong. A nearby setting judged with each song left out (and also each band) gained 11 and 9 points on the tabs' own notes; the range of settings was narrowed after a first look at the same songs.
+Eight of the ten songs improved (three of them by 2 or 3 points); SALAD BOWL (0.62 to 0.59) and Ave Mujica (0.65 to 0.64) got slightly worse. Raven Sky improved on strings but not on frets (0.15 to 0.08); its tab is a custom score in E standard (see section 00), so it is no longer used. A nearby setting judged with each song left out (and also each band) gained 11 and 9 points on the tabs' own notes; the range of settings was narrowed after a first look at the same songs.
 
 Problems seen:
 - Two guitars: good on Distortion!! (97% and 90% on the right guitar) and Never forget (90% and 73%), but The Whole Blue World was not split. Imprisoned XII has too few rhythm-only notes to judge (24); half of its lead notes went to rhythm.
@@ -158,6 +158,18 @@ The note finder reports distorted guitar notes late. `refine_onsets` corrects th
 | Move every note by the same amount (**in use**) | 0.66 | 0.55 | 7.1% |
 
 The clean column uses 40 GuitarSet recordings. An earlier version of this report blamed the clean-guitar drop on labelling. A check of the old method against GuitarSet's metronome does not support that: it spread notes out more and landed no closer to the beat. Bass still uses the old method.
+
+### Repeated bars (tried 6 December 2026, not used)
+
+Idea: a riff played several times should have the same notes each time, so the repeats could correct each other. Tested on the 12 practice songs, processor only.
+
+- Finding repeats from the guitar sound matched only 6% of bars; finding them from the app's notes matched 70%.
+- Wrong notes get less support from their repeats than right notes (47% vs 77%), but not enough to use. Removing poorly supported notes removed about two right notes for each wrong one (score -0.02 to -0.03). Adding notes most repeats have added about one wrong note for each right one (score -0.00 to -0.01).
+- Reasons: real repeats differ (fills, variations), and the app tends to make the same mistake in every repeat.
+
+### Cleaner guitar track (checked 6 December 2026)
+
+The app's separator, BS-Roformer SW, has the best guitar score found (SDR 9.05 on MVSEP's guitar test, next best 7.51). The only dedicated guitar model found (becruily Mel-Band Roformer, 45 MB) has no published score or license. Nothing was downloaded.
 
 ## 3. YourMT3+ trial
 
