@@ -167,6 +167,17 @@ Idea: a riff played several times should have the same notes each time, so the r
 - Wrong notes get less support from their repeats than right notes (47% vs 77%), but not enough to use. Removing poorly supported notes removed about two right notes for each wrong one (score -0.02 to -0.03). Adding notes most repeats have added about one wrong note for each right one (score -0.00 to -0.01).
 - Reasons: real repeats differ (fills, variations), and the app tends to make the same mistake in every repeat.
 
+### Voting between altered copies (6 December 2026, **in use** on the Quality preset)
+
+The guitar stem is transcribed four times: as it is, left channel only, right channel only, and a semitone lower (the notes moved back up). A note is kept when at least two runs have it (same pitch, start within 50 ms). Each copy makes different mistakes, so voting removes some wrong notes and recovers missed ones.
+
+| 12 practice songs, guitar | Right | Found | Score |
+|---|---|---|---|
+| One run (before) | 0.62 | 0.64 | 0.62 |
+| Voting | 0.64 | 0.69 | 0.66 |
+
+With each song left out to choose the combination: +0.029, better on 11, worse on none (worst +0.003). With each band left out: +0.031, same counts. Largest gains: POLARIS +0.08, Distortion!! +0.05. The guitar step takes about four times as long (POLARIS: about 5 minutes). The app's code gives the same notes as the experiment on POLARIS.
+
 ### Cleaner guitar track (checked 6 December 2026)
 
 The app's separator, BS-Roformer SW, has the best guitar score found (SDR 9.05 on MVSEP's guitar test, next best 7.51). The only dedicated guitar model found (becruily Mel-Band Roformer, 45 MB) has no published score or license. Nothing was downloaded.

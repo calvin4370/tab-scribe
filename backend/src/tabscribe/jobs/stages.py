@@ -162,7 +162,10 @@ def _muscriptor(ctx: Ctx, stem: Path, part: str, prefix: str) -> list[RawNote]:
         return []
     free_gpu()
     try:
-        notes = mus.transcribe(stem, mus.GUITAR if part == "guitar" else mus.BASS, prefix)
+        vote = _votes(ctx.project, part)
+        if vote:
+            ctx.progress(part, 0.1, "finding notes (4 listens)")
+        notes = mus.transcribe(stem, mus.GUITAR if part == "guitar" else mus.BASS, prefix, vote=vote)
         return notes if part == "guitar" or mus.is_bass_line(notes) else []
     except Exception as e:  # optional tool: fall back to Basic Pitch
         log.warning("%s", e)
@@ -171,10 +174,19 @@ def _muscriptor(ctx: Ctx, stem: Path, part: str, prefix: str) -> list[RawNote]:
         return []
 
 
+def _votes(p: Project, part: str) -> bool:
+    """Guitar on the Quality preset: several altered copies of the stem vote on each note."""
+    return part == "guitar" and p.meta.preset != "fast"
+
+
 def _muscriptor_params(_p: Project) -> dict:
     from tabscribe.transcription import muscriptor_t
 
     return {"muscriptor": muscriptor_t.available()}
+
+
+def _guitar_params(p: Project) -> dict:
+    return {**_muscriptor_params(p), "vote": _votes(p, "guitar")}
 
 
 def st_guitar(ctx: Ctx, deps: dict) -> dict:
@@ -420,7 +432,7 @@ STAGES: list[Stage] = [
     Stage("drums", "Transcribe drums", 1, ["separate"], st_drums),
     Stage("bass", "Transcribe bass", 8, ["separate"], st_bass, params=_muscriptor_params),
     Stage("guitar", "Transcribe guitar", 7, ["separate"], st_guitar,
-          params=_muscriptor_params),
+          params=_guitar_params),
     Stage("keys", "Transcribe keys", 4, ["separate"], st_keys),
     Stage("other", "Identify other instruments", 4, ["separate"], st_other),
     Stage("vocals", "Transcribe vocals & lyrics", 2, ["separate"], st_vocals,
