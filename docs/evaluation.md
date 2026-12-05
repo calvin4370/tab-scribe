@@ -178,6 +178,10 @@ The guitar stem is transcribed four times: as it is, left channel only, right ch
 
 With each song left out to choose the combination: +0.029, better on 11, worse on none (worst +0.003). With each band left out: +0.031, same counts. Largest gains: POLARIS +0.08, Distortion!! +0.05. The guitar step takes about four times as long (POLARIS: about 5 minutes). The app's code gives the same notes as the experiment on POLARIS.
 
+**Fresh check on four songs not used to choose it** (Alter Ego, KiLLKiSS, Yankeee, Guitar, Loneliness and Blue Planet): guitar 0.61 with one run, 0.64 with voting; all four better (+0.06, +0.01, +0.02, +0.03).
+
+With the current app on all 16 usable practice songs: guitar 0.65, bass 0.81 average. Lowest: Imprisoned XII (guitar 0.43, bass 0.48; it lines up poorly with its tab) and KiLLKiSS bass 0.49 (five-string bass).
+
 ### Cleaner guitar track (checked 6 December 2026)
 
 The app's separator, BS-Roformer SW, has the best guitar score found (SDR 9.05 on MVSEP's guitar test, next best 7.51). The only dedicated guitar model found (becruily Mel-Band Roformer, 45 MB) has no published score or license. Nothing was downloaded.
