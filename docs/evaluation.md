@@ -180,6 +180,8 @@ With each song left out to choose the combination: +0.029, better on 11, worse o
 
 **Fresh check on four songs not used to choose it** (Alter Ego, KiLLKiSS, Yankeee, Guitar, Loneliness and Blue Planet): guitar 0.61 with one run, 0.64 with voting; all four better (+0.06, +0.01, +0.02, +0.03).
 
+Rechecked on all 16 songs: +0.033, better on 16 of 16 (each band left out: +0.031, worst +0.008). Adding the GAPS guitar model (MIT, already on disk) as a fifth voter did not help (best +0.027).
+
 With the current app on all 16 usable practice songs: guitar 0.65, bass 0.81 average. Lowest: Imprisoned XII (guitar 0.43, bass 0.48; it lines up poorly with its tab) and KiLLKiSS bass 0.49 (five-string bass).
 
 ### Cleaner guitar track (checked 6 December 2026)
