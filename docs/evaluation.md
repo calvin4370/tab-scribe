@@ -184,6 +184,10 @@ Rechecked on all 16 songs: +0.033, better on 16 of 16 (each band left out: +0.03
 
 With the current app on all 16 usable practice songs: guitar 0.65, bass 0.81 average. Lowest: Imprisoned XII (guitar 0.43, bass 0.48; it lines up poorly with its tab) and KiLLKiSS bass 0.49 (five-string bass).
 
+### Tuning on 16 songs (6 December 2026)
+
+Two guitar parts got Eb Standard with no note below E2 (POLARIS rhythm, The Whole Blue World), and a five-string bass then made it 7-string B. The penalty for tuning a guitar down without low notes is now 3.0 instead of 1.5. POLARIS: E Standard, string and fret 0.47 to 0.53. The Whole Blue World: E Standard (its 7-string tab never goes below E), 0.77 to 0.72. Average unchanged (0.589); tuning right on 14 of 16 instead of 13. Still wrong: KiLLKiSS and The Whole Blue World use 7-string Drop A, which their notes cannot show because neither plays below B.
+
 ### Cleaner guitar track (checked 6 December 2026)
 
 The app's separator, BS-Roformer SW, has the best guitar score found (SDR 9.05 on MVSEP's guitar test, next best 7.51). The only dedicated guitar model found (becruily Mel-Band Roformer, 45 MB) has no published score or license. Nothing was downloaded.

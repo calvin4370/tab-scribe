@@ -94,9 +94,11 @@ def _score(events, tuning, capo, prefs, polyphonic, prior, all_pitches,
     score += 8.0 * unreachable
     if standard_low < 35:  # bass: more than 1% unplayable notes is strong evidence
         score += 92.0 * max(0.0, unreachable - 0.01)
-    # tuning lower than the music needs: no reason to tune down
+    # tuning lower than the music needs: no reason to tune down. Stronger for guitar: two
+    # practice songs got Eb Standard from fingering comfort alone, with no note below E2,
+    # and a part that never goes below E reads fine in E Standard.
     if p_low >= standard_low and tuning[0] < standard_low:
-        score += 1.5
+        score += 1.5 if standard_low < 35 else 3.0
     # the lowest note is the lowest open string: strong cue for that tuning
     if p_low == lowest_open:
         score -= 0.8
